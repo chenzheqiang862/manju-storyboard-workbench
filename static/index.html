@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>漫剧分镜工作台</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>漫剧分镜工作台</span>
+      </div>
+      <select id="projectSelect" class="select-input" title="切换项目"></select>
+      <button id="btnOpenImport" class="btn btn-primary">+ 导入小说 / 分镜</button>
+      <button id="btnNewProject" class="btn btn-ghost">新建空项目</button>
+      <button id="btnResetDemo" class="btn btn-ghost" title="恢复内置《雨夜茶馆》演示项目">重置演示</button>
+    </div>
+    <div class="topbar-right">
+      <button id="btnTimingPreview" class="btn btn-ghost">时长规则预览</button>
+      <span id="autosaveBadge" class="badge badge-muted">已自动保存</span>
+      <button id="btnModelConfig" class="btn btn-pill">
+        <span id="llmStatusDot" class="status-dot"></span>
+        <span id="llmStatusText">检查模型中…</span>
+      </button>
+      <button id="btnOpenExport" class="btn btn-accent">导出 Markdown 分镜单</button>
+    </div>
+  </header>
+
+  <div id="globalAlert" class="global-alert hidden">
+    <div class="global-alert-body">
+      <strong id="globalAlertTitle">提示</strong>
+      <span id="globalAlertMsg"></span>
+    </div>
+    <button id="btnCloseAlert" class="btn-icon" title="关闭">✕</button>
+  </div>
+
+  <main class="workbench">
+    <!-- 左栏：搜索与 集→段→镜头 目录 -->
+    <aside class="pane pane-left">
+      <div class="pane-header">
+        <h2>目录与台词搜索</h2>
+        <div class="pane-actions">
+          <button id="btnAddEpisode" class="btn btn-xs">+ 集</button>
+          <button id="btnAddSegment" class="btn btn-xs">+ 段</button>
+        </div>
+      </div>
+
+      <div class="search-box">
+        <input id="searchInput" type="search" placeholder="搜台词、原文、角色或镜号…" />
+        <button id="btnClearSearch" class="btn-icon hidden" title="清空搜索">✕</button>
+      </div>
+      <div id="searchResults" class="search-results hidden"></div>
+
+      <div id="projectTree" class="tree-container"></div>
+    </aside>
+
+    <!-- 中栏：原文对照、逐字台词、前后镜头、当前拍法 -->
+    <section class="pane pane-center">
+      <div class="pane-header">
+        <div>
+          <h2 id="segHeaderTitle">请选择段落</h2>
+          <div id="segHeaderSub" class="sub-meta"></div>
+        </div>
+        <div class="pane-actions">
+          <label class="inline-label">拍法状态：</label>
+          <select id="segPlanStatusSelect" class="select-input select-sm">
+            <option value="unselected">未选拍法</option>
+            <option value="draft">草稿（部分采用）</option>
+            <option value="selected">已定拍法</option>
+          </select>
+          <button id="btnAddShot" class="btn btn-xs btn-primary">+ 新增镜头</button>
+          <button id="btnAddEmptyShot" class="btn btn-xs">+ 新增空镜</button>
+        </div>
+      </div>
+
+      <!-- 始终可见的原文与上下文视野 -->
+      <div class="reference-dock">
+        <div class="context-strip">
+          <div class="ctx-item">
+            <span class="ctx-tag">前镜衔接</span>
+            <span id="prevContextText" class="ctx-text">无</span>
+          </div>
+          <div class="ctx-item">
+            <span class="ctx-tag">后镜衔接</span>
+            <span id="nextContextText" class="ctx-text">无</span>
+          </div>
+        </div>
+        <div id="boundaryContinuityBanner" class="boundary-banner hidden"></div>
+
+        <div class="source-grid">
+          <div class="source-card">
+            <div class="card-title-row">
+              <span>本段完整原文（切换拍法时常驻视野）</span>
+              <div class="card-mini-actions">
+                <button id="btnToggleOriginalSource" class="btn btn-xs hidden" title="对比查看导入时的备份原文">查看导入原版</button>
+                <button id="btnToggleEditSource" class="btn btn-xs">编辑原文</button>
+              </div>
+            </div>
+            <div id="sourceTextView" class="source-text-view"></div>
+            <div id="originalSourceBackupView" class="source-backup-box hidden"></div>
+            <div id="sourceEditWrap" class="hidden">
+              <textarea id="sourceTextEditor" rows="5" class="textarea-input"></textarea>
+              <div class="edit-row-end">
+                <button id="btnSaveSourceText" class="btn btn-xs btn-primary">保存原文并重提台词</button>
+                <button id="btnCancelSourceText" class="btn btn-xs">取消</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="dialogue-card">
+            <div class="card-title-row">
+              <span>本段定稿台词（可直接编辑并全段同步）</span>
+              <span id="dialogueCountBadge" class="badge badge-muted">0 句</span>
+            </div>
+            <div id="verbatimDialogueList" class="verbatim-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 当前拍法镜头序列表 -->
+      <div class="shots-section-header">
+        <span>当前拍法镜头序列（按实际剪辑顺序）</span>
+        <span class="hint-text">注：无实测音频时，口播按 5秒30字(÷6)、独立空镜 1.0秒估算</span>
+      </div>
+      <div id="currentShotsList" class="shots-list"></div>
+      <div id="segmentTimingFooter" class="segment-timing-footer"></div>
+    </section>
+
+    <!-- 右栏：双方案搭配 / 单镜精修与锁定 / 查漏补镜 -->
+    <aside class="pane pane-right">
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="plans">双方案搭配</button>
+        <button class="tab-btn" data-tab="inspector">单镜精修 &amp; 锁定</button>
+        <button class="tab-btn" data-tab="supplements">
+          查漏补镜 <span id="supBadgeCount" class="badge badge-amber hidden">0</span>
+        </button>
+      </div>
+
+      <!-- Tab 1: 双方案搭配 -->
+      <div id="tab-plans" class="tab-panel active">
+        <div class="tool-card">
+          <div class="tool-row">
+            <button id="btnAiGeneratePlans" class="btn btn-primary">AI 自动搭配两套方案</button>
+            <button id="btnOfflineGeneratePlans" class="btn btn-ghost" title="无需接口密钥，按规则生成两套对比示范">本地规则生成参考</button>
+          </div>
+          <input id="directorHintInput" type="text" class="text-input mt-6" placeholder="可选：补充本段执导要求（如：重点突出停笔动作与桌面手机位置）" />
+          <div id="planGenMeta" class="meta-line mt-6"></div>
+        </div>
+        <div id="candidatePlansContainer" class="plans-container"></div>
+      </div>
+
+      <!-- Tab 2: 单镜精修 & 锁定 -->
+      <div id="tab-inspector" class="tab-panel">
+        <div id="shotInspectorEmpty" class="empty-state">请在中间栏点击任意镜头进行编辑或锁定。</div>
+        <form id="shotInspectorForm" class="inspector-form hidden">
+          <div class="inspector-top-bar">
+            <div class="inspector-title">
+              <span>编辑镜头</span>
+              <span id="inspShotLabel" class="badge badge-blue"></span>
+            </div>
+            <label class="lock-whole-toggle">
+              <input type="checkbox" id="inspLockedWhole" data-shot-field="locked" />
+              <span>🔒 锁定整镜（重配时完全保留）</span>
+            </label>
+          </div>
+
+          <div class="field-row-2">
+            <div class="field-block">
+              <div class="field-label">
+                <span>镜号</span>
+                <button type="button" class="field-lock-btn" data-field="shot_code" title="锁定/解锁该字段">🔓</button>
+              </div>
+              <input id="inspShotCode" data-shot-field="shot_code" type="text" class="text-input" />
+            </div>
+            <div class="field-block">
+              <div class="field-label">
+                <span>来源与建议标记</span>
+              </div>
+              <label class="checkbox-inline">
+                <input type="checkbox" id="inspIsSuggestion" data-shot-field="is_director_suggestion" />
+                <span>标为「编导建议」（便于核对依据）</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="field-block">
+            <div class="field-label"><span>原文依据引用</span></div>
+            <input id="inspSourceQuote" data-shot-field="source_quote" type="text" class="text-input" placeholder="引自本段原文的句子或动作描写" />
+          </div>
+
+          <div class="field-block">
+            <div class="field-label">
+              <span>画面拍谁 / 拍什么，人物动作和反应</span>
+              <button type="button" class="field-lock-btn" data-field="subject_action" title="锁定/解锁该字段">🔓</button>
+            </div>
+            <textarea id="inspSubjectAction" data-shot-field="subject_action" rows="3" class="textarea-input"></textarea>
+          </div>
+
+          <div class="field-row-2">
+            <div class="field-block">
+              <div class="field-label">
+                <span>景别</span>
+                <button type="button" class="field-lock-btn" data-field="shot_size" title="锁定/解锁该字段">🔓</button>
+              </div>
+              <select id="inspShotSize" data-shot-field="shot_size" class="select-input">
+                <option value="大远景">大远景</option>
+                <option value="远景">远景</option>
+                <option value="全景">全景</option>
+                <option value="中远景">中远景</option>
+                <option value="中景">中景</option>
+                <option value="中近景">中近景</option>
+                <option value="近景">近景</option>
+                <option value="特写">特写</option>
+                <option value="大特写">大特写</option>
+                <option value="主观镜头">主观镜头</option>
+                <option value="空镜">空镜</option>
+              </select>
+            </div>
+            <div class="field-block">
+              <div class="field-label">
+                <span>角度</span>
+                <button type="button" class="field-lock-btn" data-field="angle" title="锁定/解锁该字段">🔓</button>
+              </div>
+              <select id="inspAngle" data-shot-field="angle" class="select-input">
+                <option value="平视">平视</option>
+                <option value="侧面">侧面</option>
+                <option value="过肩">过肩</option>
+                <option value="俯视">俯视</option>
+                <option value="顶视">顶视</option>
+                <option value="仰视">仰视</option>
+                <option value="斜侧">斜侧</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-row-2">
+            <div class="field-block">
+              <div class="field-label"><span>起幅景别（选填·跨段校验用）</span></div>
+              <select id="inspStartShotSize" data-shot-field="start_shot_size" class="select-input">
+                <option value="">同镜头景别</option>
+                <option value="大远景">大远景</option>
+                <option value="远景">远景</option>
+                <option value="全景">全景</option>
+                <option value="中远景">中远景</option>
+                <option value="中景">中景</option>
+                <option value="中近景">中近景</option>
+                <option value="近景">近景</option>
+                <option value="特写">特写</option>
+                <option value="大特写">大特写</option>
+                <option value="主观镜头">主观镜头</option>
+                <option value="空镜">空镜</option>
+              </select>
+            </div>
+            <div class="field-block">
+              <div class="field-label"><span>落幅景别（选填·跨段校验用）</span></div>
+              <select id="inspEndShotSize" data-shot-field="end_shot_size" class="select-input">
+                <option value="">同镜头景别</option>
+                <option value="大远景">大远景</option>
+                <option value="远景">远景</option>
+                <option value="全景">全景</option>
+                <option value="中远景">中远景</option>
+                <option value="中景">中景</option>
+                <option value="中近景">中近景</option>
+                <option value="近景">近景</option>
+                <option value="特写">特写</option>
+                <option value="大特写">大特写</option>
+                <option value="主观镜头">主观镜头</option>
+                <option value="空镜">空镜</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-row-2">
+            <div class="field-block">
+              <div class="field-label">
+                <label for="inspStartSubject">主要拍谁（开头）</label>
+                <button type="button" class="field-lock-btn" data-field="start_subject" title="锁定主要拍谁">🔓</button>
+              </div>
+              <input id="inspStartSubject" data-shot-field="start_subject" type="text" class="text-input" placeholder="如：管家。空镜填「无」" />
+            </div>
+            <div class="field-block">
+              <div class="field-label">
+                <label for="inspEndSubject">落幅主体（换人时填）</label>
+                <button type="button" class="field-lock-btn" data-field="end_subject" title="锁定落幅主体">🔓</button>
+              </div>
+              <input id="inspEndSubject" data-shot-field="end_subject" type="text" class="text-input" placeholder="留空沿用开头主体。落幅无人填「无」" />
+            </div>
+          </div>
+
+          <div class="field-block">
+            <div class="field-label">
+              <span>机位</span>
+              <button type="button" class="field-lock-btn" data-field="camera_position" title="锁定/解锁该字段">🔓</button>
+            </div>
+            <input id="inspCameraPosition" data-shot-field="camera_position" type="text" class="text-input" placeholder="如：桌对侧客人位轴线 / 过掌柜左肩前景虚化" />
+          </div>
+
+          <div class="field-block">
+            <div class="field-label">
+              <span>运镜（从哪里起 → 经过哪里 → 最后落在哪里）</span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" id="btnOpenCameraMoveModal" class="btn btn-xs btn-primary">选择运镜</button>
+                <button type="button" class="field-lock-btn" data-field="camera_move" title="锁定/解锁该字段">🔓</button>
+              </div>
+            </div>
+            <textarea id="inspCameraMove" data-shot-field="camera_move" rows="2" class="textarea-input" placeholder="写清起幅、经过与落幅"></textarea>
+          </div>
+
+          <div class="field-block">
+            <div class="field-label">
+              <span>灯光（主光源方向/软硬/冷暖，人物受光与阴影侧）</span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" id="btnCarryOverLighting" class="btn btn-xs" title="沿用上一镜光源关系后再微调">从上一镜带入</button>
+                <button type="button" class="field-lock-btn" data-field="lighting" title="锁定/解锁灯光字段">🔓</button>
+              </div>
+            </div>
+            <textarea id="inspLighting" data-shot-field="lighting" rows="2" class="textarea-input" placeholder="例：右侧观察窗冷白侧逆光较硬，客人左脸受光、右颊留阴影；桌角暖弱顶灯仅勾手部轮廓"></textarea>
+          </div>
+
+          <div class="field-block">
+            <div class="field-label">
+              <span>主体与焦点（焦内主体、前景/背景虚化与焦点变化）</span>
+              <button type="button" class="field-lock-btn" data-field="focus_depth" title="锁定/解锁主体与焦点字段">🔓</button>
+            </div>
+            <div class="focus-chips" id="focusPresetChips">
+              <button type="button" class="btn btn-xs btn-ghost focus-chip" data-text="说话人面部清晰在焦内，房间背景适度虚化并保留足够空间轮廓。">说话人实焦·背景虚化</button>
+              <button type="button" class="btn btn-xs btn-ghost focus-chip" data-text="焦点交给画内听者反应，房间背景虚化；原说话人仍在画外继续发声。">听者实焦·原说话人画外继续</button>
+              <button type="button" class="btn btn-xs btn-ghost focus-chip" data-text="双人同框且两人表演均重要，两人同在焦内，房间背景依然虚化。">双人同焦·背景虚化</button>
+              <button type="button" class="btn btn-xs btn-ghost focus-chip" data-text="关键道具/环境细节清晰在焦内，其余空间按叙事主次虚化交代。">道具/环境景深</button>
+            </div>
+            <textarea id="inspFocusDepth" data-shot-field="focus_depth" rows="2" class="textarea-input" placeholder="写明谁在焦内、谁在前景或背景、背景虚化与焦点何时变化"></textarea>
+          </div>
+
+          <div class="field-row-2" id="inspQuickDialogueHeader">
+            <div class="field-block">
+              <div class="field-label">
+                <span>声音类型</span>
+                <button type="button" class="field-lock-btn" data-field="sound_type" title="锁定/解锁该字段">🔓</button>
+              </div>
+              <select id="inspSoundType" data-shot-field="sound_type" class="select-input">
+                <option value="画内对白">画内对白</option>
+                <option value="画外延续">画外延续</option>
+                <option value="内心独白(OS)">内心独白(OS)</option>
+                <option value="同期声/无对白">同期声/无对白</option>
+                <option value="混合">混合</option>
+              </select>
+            </div>
+            <div class="field-block" id="inspSingleSpeakerBlock">
+              <div class="field-label">
+                <span>说话人</span>
+                <button type="button" class="field-lock-btn" data-field="dialogue_speaker" title="锁定/解锁该字段">🔓</button>
+              </div>
+              <input id="inspSpeaker" data-shot-field="dialogue_speaker" type="text" class="text-input" placeholder="无对白留空" />
+            </div>
+          </div>
+
+          <div class="field-block">
+            <div class="field-label">
+              <span>逐句对白、说话表演与同伴反应</span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <button type="button" id="btnAddDialogueItem" class="btn btn-xs">+ 新增对白句</button>
+                <button type="button" class="field-lock-btn" data-field="dialogue_text" title="锁定/解锁对白字段">🔓</button>
+              </div>
+            </div>
+            <div id="inspDialogueItemsWrap" class="dialogue-perf-list"></div>
+            <textarea id="inspDialogueText" data-shot-field="dialogue_text" rows="2" class="textarea-input" placeholder="无对白时留空；输入台词后可展开逐句填写说话表演与同伴反应"></textarea>
+          </div>
+
+          <div class="field-block">
+            <div class="field-label">
+              <span>声音跨镜关系（L-cut / J-cut / 硬切）</span>
+              <button type="button" class="field-lock-btn" data-field="audio_bridge" title="锁定/解锁该字段">🔓</button>
+            </div>
+            <input id="inspAudioBridge" data-shot-field="audio_bridge" type="text" class="text-input" />
+          </div>
+
+          <div class="field-row-2">
+            <div class="field-block">
+              <div class="field-label">
+                <span>切入点</span>
+                <button type="button" class="field-lock-btn" data-field="cut_in" title="锁定/解锁该字段">🔓</button>
+              </div>
+              <input id="inspCutIn" data-shot-field="cut_in" type="text" class="text-input" placeholder="从哪句话/动作/停顿切入" />
+            </div>
+            <div class="field-block">
+              <div class="field-label">
+                <span>切出点</span>
+                <button type="button" class="field-lock-btn" data-field="cut_out" title="锁定/解锁该字段">🔓</button>
+              </div>
+              <input id="inspCutOut" data-shot-field="cut_out" type="text" class="text-input" placeholder="从哪句话/动作/停顿切出" />
+            </div>
+          </div>
+
+          <div class="field-block">
+            <div class="field-label">
+              <span>口播、空镜与时长排镜</span>
+              <button type="button" class="field-lock-btn" data-field="estimated_duration_sec" title="锁定/解锁时长与排镜字段">🔓</button>
+            </div>
+            <div id="inspTimingReadout" class="timing-readout-box">口播 0 字 · 预计口播 0.0 秒 · 独立空镜 0.0 秒 · 排镜 0.0 秒</div>
+            <div id="inspAudioReviewNotice" class="comp-recheck-banner hidden" style="margin-top:6px;">
+              <span id="inspAudioReviewReasonText"></span>
+              <button type="button" id="btnConfirmAudioReview" class="btn btn-xs btn-primary">确认已核对实测音频</button>
+            </div>
+            <div class="field-row-2 mt-6">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="inspIsEmptyShot" data-shot-field="is_empty_shot" />
+                <span>设为独立空镜（默认 +1.0 秒）</span>
+              </label>
+              <label class="checkbox-inline">
+                <input type="checkbox" id="inspVoiceoverCovered" data-shot-field="voiceover_covered" />
+                <span>口播覆盖（承接上镜台词，不另加时）</span>
+              </label>
+            </div>
+            <div class="field-row-2 mt-6">
+              <div class="field-block">
+                <div class="field-label"><span>空镜时长（秒，默认 1.0）</span></div>
+                <input id="inspEmptyShotSec" data-shot-field="empty_shot_sec" type="number" step="0.1" min="0" class="text-input" />
+              </div>
+              <div class="field-block">
+                <div class="field-label"><span>动作 / 反应 / 停顿额外秒数</span></div>
+                <input id="inspExtraActionSec" data-shot-field="extra_action_sec" type="number" step="0.1" min="0" class="text-input" />
+              </div>
+            </div>
+            <div class="field-row-2 mt-6">
+              <div class="field-block">
+                <div class="field-label"><span>实测音频时长（秒，优先按实测排镜）</span></div>
+                <input id="inspMeasuredAudioSec" data-shot-field="measured_audio_sec" type="number" step="0.1" min="0" class="text-input" placeholder="留空按估算排镜" />
+              </div>
+              <div class="field-block">
+                <div class="field-label"><span>排镜时长（秒·未四舍五入汇总）</span></div>
+                <input id="inspDuration" data-shot-field="estimated_duration_sec" type="number" step="0.1" min="0" class="text-input" />
+              </div>
+            </div>
+          </div>
+
+          <div class="field-block">
+            <div class="field-label">
+              <span>观众会多看懂（这镜看清什么变化/信息）</span>
+              <button type="button" class="field-lock-btn" data-field="audience_gain" title="锁定/解锁该字段">🔓</button>
+            </div>
+            <input id="inspAudienceGain" data-shot-field="audience_gain" type="text" class="text-input" placeholder="如：看清指尖从动到停，提前捕捉听者的警觉" />
+          </div>
+
+          <div class="field-block">
+            <div class="field-label">
+              <span>导演调度备注（为什么用该景别与切点）</span>
+              <button type="button" class="field-lock-btn" data-field="director_note" title="锁定/解锁该字段">🔓</button>
+            </div>
+            <input id="inspDirectorNote" data-shot-field="director_note" type="text" class="text-input" />
+          </div>
+
+          <!-- 逐镜人物与构图（独立保存字段，旧项目未填显示「待确认」） -->
+          <div class="comp-section" id="inspCompositionSection">
+            <div class="comp-section-header">
+              <span>逐镜人物与构图</span>
+              <span id="inspCompValidationBadge" class="badge badge-muted">待确认</span>
+            </div>
+
+            <div id="inspRecheckNotice" class="info-box hidden mb-6" style="border-color:#f59e0b;color:#fde68a;">
+              <div id="inspRecheckReasonText"></div>
+              <button type="button" id="btnConfirmCompRecheck" class="btn btn-xs mt-6">已按新机位/景别核对构图</button>
+            </div>
+
+            <div id="inspCompIssuesList" class="comp-issues-box hidden mb-6"></div>
+
+            <div class="field-block">
+              <div class="field-label">
+                <span>首帧画内人物（每角色列一次：站位、画面位置、可见范围；只露手/肩/背也列在此）</span>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <button type="button" id="btnAddInFrameChar" class="btn btn-xs">+ 画内人物</button>
+                  <button type="button" class="field-lock-btn" data-field="in_frame_characters" title="锁定/解锁画内人物">🔓</button>
+                </div>
+              </div>
+              <div id="inspInFrameWrap" class="comp-list"></div>
+            </div>
+
+            <div class="field-block">
+              <div class="field-label">
+                <span>首帧画外人物（可提供声音或作视线目标）</span>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <button type="button" id="btnAddOffFrameChar" class="btn btn-xs">+ 画外人物</button>
+                  <button type="button" class="field-lock-btn" data-field="off_frame_characters" title="锁定/解锁画外人物">🔓</button>
+                </div>
+              </div>
+              <div id="inspOffFrameWrap" class="comp-list"></div>
+            </div>
+
+            <div class="field-block">
+              <div class="field-label">
+                <span>前景人物（无／指定角色及身体局部、画缘与占幅）</span>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <button type="button" id="btnAddForegroundChar" class="btn btn-xs">+ 前景局部</button>
+                  <button type="button" class="field-lock-btn" data-field="foreground_status" title="锁定/解锁前景人物">🔓</button>
+                </div>
+              </div>
+              <select id="inspForegroundStatus" data-shot-field="foreground_status" class="select-input">
+                <option value="unconfirmed">待确认（旧项目/尚未设定）</option>
+                <option value="none">无前景人物</option>
+                <option value="specified">有前景人物（写清角色与局部）</option>
+              </select>
+              <div id="inspForegroundWrap" class="comp-list mt-6"></div>
+            </div>
+
+            <div class="field-block">
+              <div class="field-label">
+                <span>视线（各角色看向谁或什么，朝向本镜画面的哪一侧）</span>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <button type="button" id="btnAddEyeline" class="btn btn-xs">+ 视线</button>
+                  <button type="button" class="field-lock-btn" data-field="eyelines" title="锁定/解锁视线">🔓</button>
+                </div>
+              </div>
+              <div id="inspEyelinesWrap" class="comp-list"></div>
+            </div>
+
+            <div class="field-block">
+              <div class="field-label">
+                <label for="inspEntryMode">切入方式</label>
+                <button type="button" class="field-lock-btn" data-field="entry_mode" title="锁定/解锁切入方式">🔓</button>
+              </div>
+              <select id="inspEntryMode" data-shot-field="entry_mode" class="select-input">
+                <option value="cut">硬切（首帧直接采用本镜构图，之后按运镜执行）</option>
+                <option value="continuous">承接同一连续镜头</option>
+              </select>
+            </div>
+
+            <div class="field-block">
+              <div class="field-label">
+                <span>镜内进出画与动作</span>
+                <button type="button" id="btnAddTimelineBeat" class="btn btn-xs">+ 时间节点</button>
+              </div>
+              <div class="hint-text">进出画填写秒数、角色和动作。镜头开头的位置填在首帧画内或画外人物。</div>
+              <div id="inspTimelineBeatsWrap" class="comp-list mt-6"></div>
+            </div>
+
+            <div class="field-block">
+              <div class="field-label">
+                <span>参考图用途（导出由 Codex 指定身份/场景/机位/道具参考与音色）</span>
+                <button type="button" class="field-lock-btn" data-field="reference_usage" title="锁定/解锁参考图用途">🔓</button>
+              </div>
+              <textarea id="inspReferenceUsage" data-shot-field="reference_usage" rows="2" class="textarea-input" placeholder="如：角色身份+茶馆场景参考，多出肩背请裁掉或更换后再用；搭配角色音色"></textarea>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <!-- Tab 3: 查漏补镜 -->
+      <div id="tab-supplements" class="tab-panel">
+        <div class="tool-card">
+          <div class="tool-row">
+            <button id="btnAiCheckSupplements" class="btn btn-primary">AI 对照原文查漏补镜</button>
+            <button id="btnLocalCheckSupplements" class="btn">本地查漏与景别建议</button>
+          </div>
+          <input id="supplementHintInput" type="text" class="text-input mt-6" placeholder="可选：补充本段拍摄意图/重点（如：表现留在屋内的人被独自留下 / 留意翻页指尖）" />
+          <div class="hint-text mt-6">检查环境、声音、道具、小动作与沉默反应，避免全部拍成说话人正反打。</div>
+        </div>
+        <div id="supplementsList" class="supplements-list"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 导入模态框 -->
+  <div id="importModal" class="modal hidden">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>导入小说或现有分镜</h3>
+        <button class="btn-icon modal-close" data-close="importModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field-row-2">
+          <div class="field-block">
+            <label class="field-label">导入模式</label>
+            <select id="importMode" class="select-input">
+              <option value="novel">导入小说文本（生成初步分镜 + 补镜建议）</option>
+              <option value="storyboard">导入现有分镜（识别镜号/说话人，可直接选拍法）</option>
+            </select>
+          </div>
+          <div class="field-block">
+            <label class="field-label">项目名称</label>
+            <input id="importProjectName" type="text" class="text-input" placeholder="如：第2集茶馆重逢" />
+          </div>
+        </div>
+
+        <div class="field-block mt-8">
+          <div class="field-label">
+            <span id="importMainLabel">粘贴文本或上传 TXT / Markdown 文件</span>
+            <input id="importFileInput" type="file" accept=".txt,.md,.markdown" />
+          </div>
+          <textarea id="importMainText" rows="8" class="textarea-input" placeholder="支持粘贴小说段落，或现有分镜（如 Markdown 表格 | 03 | 店员持账本... |、序号列表、SHOT 01 等）"></textarea>
+        </div>
+
+        <div id="importNovelAttachWrap" class="field-block mt-8 hidden">
+          <div class="field-label">
+            <span>可选：同时附上对应小说原文（用于对照查漏补镜）</span>
+            <input id="importNovelFileInput" type="file" accept=".txt,.md,.markdown" />
+          </div>
+          <textarea id="importNovelAttachText" rows="4" class="textarea-input" placeholder="若同时贴入原小说段落，工作台将自动挂载原文并标出可补镜头"></textarea>
+        </div>
+
+        <div id="importAiOptionWrap" class="mt-8">
+          <label class="checkbox-inline">
+            <input type="checkbox" id="importUseAi" />
+            <span>导入时同时调用真实模型进行智能拆镜（不勾选则使用本地高速解析，零等待且离线可用）</span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost modal-close" data-close="importModal">取消</button>
+        <button id="btnSubmitImport" class="btn btn-primary">确认导入并打开</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 导出 Markdown 模态框 -->
+  <div id="exportModal" class="modal hidden">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>导出 Markdown 拍摄分镜单</h3>
+        <button class="btn-icon modal-close" data-close="exportModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="tool-row mb-8">
+          <select id="exportScopeSelect" class="select-input">
+            <option value="all">导出整部项目</option>
+          </select>
+          <button id="btnCopyExportMd" class="btn btn-ghost">复制到剪贴板</button>
+          <button id="btnDownloadExportMd" class="btn btn-primary">下载 .md 文件</button>
+        </div>
+        <textarea id="exportPreviewText" rows="16" class="textarea-input mono" readonly></textarea>
+      </div>
+    </div>
+  </div>
+
+  <!-- 模型配置模态框 -->
+  <div id="llmModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>模型接口配置（密钥仅服务端读取）</h3>
+        <button class="btn-icon modal-close" data-close="llmModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="llmConfigBanner" class="info-box mb-8"></div>
+        <div class="field-row-2">
+          <div class="field-block">
+            <label class="field-label">模型服务商（与密钥绑定）</label>
+            <select id="cfgProvider" class="select-input">
+              <option value="deepseek">DeepSeek（绑定 DEEPSEEK_API_KEY）</option>
+              <option value="openai">OpenAI（绑定 OPENAI_API_KEY）</option>
+              <option value="custom">自定义 OpenAI 兼容地址</option>
+            </select>
+          </div>
+          <div class="field-block">
+            <label class="field-label">API Base URL（OpenAI 兼容格式）</label>
+            <input id="cfgBaseUrl" type="text" class="text-input" placeholder="https://api.deepseek.com/v1" />
+          </div>
+        </div>
+        <div class="field-row-2 mt-8">
+          <div class="field-block">
+            <label class="field-label">模型名称（Model）</label>
+            <input id="cfgModel" type="text" class="text-input" placeholder="deepseek-flash" />
+          </div>
+          <div class="field-block">
+            <label class="field-label">服务端环境变量名</label>
+            <input id="cfgKeyEnv" type="text" class="text-input" placeholder="WORKBENCH_LLM_API_KEY" />
+          </div>
+        </div>
+        <div class="field-block mt-8">
+          <label class="field-label">写入新密钥到服务端本地配置（留空则保持不变，前端永不回显）</label>
+          <input id="cfgApiKeyInput" type="password" class="text-input" placeholder="仅当你想写入 config/llm.config.json 时填写" />
+        </div>
+        <div id="llmTestResult" class="mt-8 hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btnTestLlm" class="btn btn-ghost">测试连通性</button>
+        <button id="btnSaveLlmConfig" class="btn btn-primary">保存配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 旧项目新时长规则预览模态框 -->
+  <div id="timingPreviewModal" class="modal hidden">
+    <div class="modal-card modal-xl">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h3>口播与空镜时长规则预览</h3>
+          <span id="timingPreviewBadge" class="badge badge-amber">对比预览</span>
+        </div>
+        <button class="btn-icon modal-close" data-close="timingPreviewModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="timingPreviewSummary" class="info-box mb-8"></div>
+        <div class="hint-text mb-8">说明：应用新规则时，将严格保留手改对白、说话人、镜头顺序、原有参考时长与所有锁定项（整镜锁或时长字段锁均保留原时长）。</div>
+        <div id="timingPreviewBody" class="timing-preview-body"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost modal-close" data-close="timingPreviewModal">关闭</button>
+        <button type="button" id="btnApplyTimingRule" class="btn btn-primary">应用新规则到当前项目</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 运镜选择与提示词生成模态框 -->
+  <div id="cameraMoveModal" class="modal hidden">
+    <div class="modal-card modal-xl">
+      <div class="modal-header">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h3>选择运镜 → 生成提示词</h3>
+          <span id="cmTargetBadge" class="badge badge-blue">目标镜头：镜 01</span>
+          <span id="cmLockBadge" class="badge badge-amber hidden">🔒 已锁定（仅预览与复制）</span>
+        </div>
+        <button class="btn-icon modal-close" data-close="cameraMoveModal">✕</button>
+      </div>
+      <div class="modal-body cm-modal-body">
+        <div id="cmSwitchNotice" class="info-box mb-8 hidden" style="border-color:#f59e0b;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <span id="cmSwitchNoticeText"></span>
+          <button type="button" id="btnCmSwitchToCurrent" class="btn btn-xs">改绑到当前选中镜头</button>
+        </div>
+
+        <div class="info-box mb-8">
+          <div class="hint-text">当前镜头原有运镜（预览期间保留，未点「填回当前镜头」前不会修改）：</div>
+          <div id="cmOriginalText" style="margin-top:3px;color:#e8edf5;"></div>
+        </div>
+        <div id="cmDialogueRefWrap" class="info-box mb-8 hidden">
+          <div class="hint-text">当前镜头定稿台词（已随台词同步）：</div>
+          <div id="cmDialogueRef" style="margin-top:3px;color:#bfdbfe;"></div>
+        </div>
+
+        <div class="cm-layout">
+          <div class="cm-lib-col">
+            <div class="cm-section-title">1. 选择运镜预设（21项，支持主运动＋叠加方式/焦点/一镜到底）</div>
+            <div id="cmLibraryContainer" class="cm-lib-container"></div>
+          </div>
+
+          <div class="cm-params-col">
+            <div class="cm-section-title">2. 补充或微调拍摄要素（已自动提取本镜信息，缺失项留空可填）</div>
+            <div class="field-row-2">
+              <div class="field-block">
+                <label class="field-label">画面主体 / 人物</label>
+                <input id="cmSubject" type="text" class="text-input" placeholder="如：店员、客人" />
+              </div>
+              <div class="field-block">
+                <label class="field-label">前景 / 环境参照物</label>
+                <input id="cmForeground" type="text" class="text-input" placeholder="如：笔杆、前景茶杯（可留空）" />
+              </div>
+            </div>
+
+            <div class="field-row-2 mt-6">
+              <div class="field-block">
+                <label class="field-label">起始机位与起幅</label>
+                <input id="cmStartFrame" type="text" class="text-input" placeholder="如：桌沿低位" />
+              </div>
+              <div class="field-block">
+                <label class="field-label">触发时机（动作 / 台词）</label>
+                <input id="cmTrigger" type="text" class="text-input" placeholder="如：店员停笔的瞬间" />
+              </div>
+            </div>
+
+            <div class="field-row-2 mt-6">
+              <div class="field-block">
+                <label class="field-label">移动速度</label>
+                <select id="cmSpeed" class="select-input">
+                  <option value="极缓">极缓</option>
+                  <option value="缓慢" selected>缓慢</option>
+                  <option value="中速">中速</option>
+                  <option value="快速">快速</option>
+                  <option value="急速">急速</option>
+                </select>
+              </div>
+              <div class="field-block">
+                <label class="field-label">摄影机路径描述</label>
+                <input id="cmPathDesc" type="text" class="text-input" placeholder="如：桌边、走廊墙侧" />
+              </div>
+            </div>
+
+            <div id="cmFocusRow" class="field-row-2 mt-6">
+              <div class="field-block">
+                <label class="field-label">焦点起点（在场对象）</label>
+                <input id="cmFocusFrom" type="text" class="text-input" placeholder="如：悬住的笔尖" />
+              </div>
+              <div class="field-block">
+                <label class="field-label">焦点终点（在场对象）</label>
+                <input id="cmFocusTo" type="text" class="text-input" placeholder="如：桌面更远处的账本" />
+              </div>
+            </div>
+
+            <div id="cmPovFollowRow" class="field-row-2 mt-6">
+              <div class="field-block">
+                <label class="field-label">第一视角归属 / 跟拍对象</label>
+                <input id="cmPovOwner" type="text" class="text-input" placeholder="写明是谁的视角" />
+              </div>
+              <div class="field-block">
+                <label class="field-label">跟拍方位（如左侧/右侧/正前）</label>
+                <input id="cmFollowSide" type="text" class="text-input" placeholder="如：右侧平行、左后侧" />
+              </div>
+            </div>
+
+            <div class="field-row-2 mt-6">
+              <div class="field-block">
+                <label class="field-label">落幅位置与停稳状态</label>
+                <input id="cmEndFrame" type="text" class="text-input" placeholder="如：手机近景" />
+              </div>
+              <div id="cmDollyDirWrap" class="field-block">
+                <label class="field-label">希区柯克移动与变焦方向</label>
+                <input id="cmDollyDir" type="text" class="text-input" value="向前推进同时反向拉广角" />
+              </div>
+            </div>
+
+            <div id="cmConflictBox" class="info-box mt-8 hidden" style="border-color:#ef4444;color:#fecaca;">
+              <div id="cmConflictText"></div>
+              <label class="checkbox-inline mt-6">
+                <input type="checkbox" id="cmConflictConfirm" />
+                <span>我已确认上述拍法冲突，仍按此非常规组合生成与使用</span>
+              </label>
+            </div>
+
+            <div class="field-block mt-8">
+              <div class="field-label">
+                <span>3. 拍摄指令提示词预览（可直接编辑微调）</span>
+                <button type="button" id="btnRegenCameraMove" class="btn btn-xs">按当前参数重新生成</button>
+              </div>
+              <textarea id="cmPromptPreview" rows="4" class="textarea-input" placeholder="请在左侧选择运镜预设，或直接在此编写/编辑提示词"></textarea>
+            </div>
+
+            <div id="cmLockNotice" class="info-box mt-6 hidden" style="border-color:#f59e0b;color:#fde68a;"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost modal-close" data-close="cameraMoveModal">取消</button>
+        <button type="button" id="btnCopyCameraMove" class="btn btn-ghost">复制提示词</button>
+        <button type="button" id="btnApplyCameraMove" class="btn btn-primary">填回当前镜头</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
