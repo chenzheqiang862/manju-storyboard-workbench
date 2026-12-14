@@ -1,0 +1,11 @@
+data/
+config/llm.config.json
+__pycache__/
+*.pyc
+.pytest_cache/
+
+.env*
+*.db*
+*.sqlite*
+.venv/
+*.log
