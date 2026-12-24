@@ -133,6 +133,7 @@
     <aside class="pane pane-right">
       <div class="tab-bar">
         <button class="tab-btn" data-tab="director">导演策略</button>
+          <button class="tab-btn" data-tab="audit">分镜审查</button>
         <button class="tab-btn active" data-tab="plans">双方案搭配</button>
         <button class="tab-btn" data-tab="inspector">单镜精修 &amp; 锁定</button>
         <button class="tab-btn" data-tab="supplements">
@@ -155,7 +156,22 @@
         <div id="directorRecommendations" aria-live="polite"></div>
       </div>
 
-      <!-- Tab 1: 双方案搭配 -->
+        <div id="tab-audit" class="tab-panel">
+          <div class="tool-card audit-controls">
+            <h3>智能分镜审查</h3>
+            <p class="hint-text">集中检查时长、台词、构图、连续性及动作因果线索。审查只读，不自动修改原文或镜头。</p>
+            <label class="audit-label">目标时长（秒，可留空按原文）<input id="auditDuration" class="text-input" type="number" min="0.5" max="90" step="0.1" placeholder="按原文时间轴" /></label>
+            <div class="tool-row audit-actions">
+              <button type="button" class="btn btn-primary" id="btnAuditLocal">本地规则审查</button>
+              <button type="button" class="btn btn-ghost" id="btnAuditModel">AI 深度审查</button>
+            </div>
+            <p class="hint-text">本地审查无需密钥。点击 AI 深度审查将明确授权向已配置的模型发送本段原文、分镜及相邻边界镜头，可能产生费用；仅返回有文字依据的待确认疑点。</p>
+            <div id="auditStatus" role="status" aria-live="polite" class="meta-line"></div>
+          </div>
+          <div id="auditResults" aria-live="polite"></div>
+        </div>
+
+        <!-- Tab 1: 双方案搭配 -->
       <div id="tab-plans" class="tab-panel active">
         <div class="tool-card">
           <div class="tool-row">
@@ -854,5 +870,6 @@
 
   <script src="/app.js"></script>
   <script src="/director_strategy.js"></script>
+<script src="/storyboard_audit.js"></script>
 </body>
 </html>

@@ -57,6 +57,12 @@ Editing, locking, saving, searching and exporting do not require an API key. For
 
 Alternatively copy `config/llm.config.example.json` to `config/llm.config.json` and fill in the provider settings, or use the model configuration dialog.
 
+## Storyboard audit (v0.3.0 feature)
+
+Open **分镜审查 (Storyboard audit)** in the right-hand panel. Leave the target blank to use a contiguous timecoded source when available, or enter 0.5–90 seconds. Local review highlights real field conflicts, estimated timing risks, dialogue bindings, composition and lip-sync, and explicit continuity problems; weaker textual cues remain review items. Filter by severity, inspect evidence, or jump to the relevant shot. Auditing does not edit the project or unlock shots.
+
+Optional AI deep review sends the selected segment and adjacent boundary shots to the configured provider only when requested, and may incur API costs. It can suggest checks for narrative causality, props, injuries, blocking, light and temporal transitions. Each displayed suggestion must cite exact supplied text; the model's interpretation is not verified. This review does not inspect generated footage, prove visual continuity or guarantee quality. Re-run when the source or shots change.
+
 ## Data and security
 
 Project data lives in `data/workbench.db`. Keep regular backups with the server stopped. The application is designed for a trusted, local workstation; do not expose it to the public internet. When AI features are enabled, relevant script content may be sent to the configured provider. Do not share confidential scripts, your keys or the `data/` directory. Never commit `config/llm.config.json`.

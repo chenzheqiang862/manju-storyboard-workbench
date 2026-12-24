@@ -211,6 +211,7 @@ function activateTab(tabName) {
     panel.classList.toggle("active", panel.id === `tab-${tabName}`);
   });
   if (tabName === "director") directorStrategy.onContext();
+  if (tabName === "audit") storyboardAudit.onContext();
 }
 
 function renderAll() {
@@ -1535,6 +1536,7 @@ function renderRightPane() {
   renderInspector();
   renderSupplements();
   directorStrategy.onContext();
+  storyboardAudit.onContext();
 }
 
 function renderCandidatePlans() {
@@ -3098,6 +3100,7 @@ function bindEvents() {
   $("btnAiGeneratePlans").addEventListener("click", () => handleGeneratePlans(false));
   $("btnOfflineGeneratePlans").addEventListener("click", () => handleGeneratePlans(true));
   directorStrategy.bind();
+  storyboardAudit.bind();
 
   // Check supplements
 
