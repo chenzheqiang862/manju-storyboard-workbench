@@ -31,8 +31,19 @@ Open `http://127.0.0.1:8765/` if the browser does not open automatically. On Win
 - Record shot size, camera position, angle, movement, sound bridges, cuts and estimated duration.
 - Keep approved shots and dialogue locked when adopting new candidate plans.
 - Identify missing visual and audio details; review suggestions before adoption.
+- Explore narrative directing strategies for openings, dialogue, confrontation, exploration, action, reveals, endings and transitions.
 - Save work in local SQLite and resume from the last editing position.
 - Export shooting plans as Markdown.
+
+## Director strategy engine
+
+Open the **导演策略** (Director Strategy) tab to explore local recommendations based on the segment's position in its episode and keyword cues in the title, source script and existing shots. Override the narrative stage and scene type manually. Five opening strategies cover a mystery question, world-building, character introduction, visual spectacle and immediate conflict.
+
+Set a target duration of 0.5–90 seconds (15 by default, one decimal place) to preview suggested framing, relative pacing, narrative purpose, evidence and limitations. Very short inserts receive one priority beat rather than an overcrowded template. The preview warns if existing shot audio or timing exceeds the target.
+
+Contiguous script headings such as `0—5秒｜Opening` and `5—12秒｜Turning point` enable a per-section emotion-cue path and directing strategy sequence. Use the source duration for a composite plan; explicit source boundaries are not stretched. Compound strategies cover spectacle plus conflict, sudden loss, action plus emotion, flashback time cuts and comedic contrast. Choose up to two auxiliary strategies alongside a main strategy; they add directing constraints, not extra full-length timelines. All previews are heuristic and advisory, not predictions of retention or guarantees of feasibility. Recommendations require no API key and do not modify the script or current shots.
+
+Select **用于双方案搭配** to pass the strategy to the existing candidate-plan workflow; optional custom directing notes can be added there. Offline generation still uses the existing local framing rules, whereas AI generation receives the strategy as an additional model prompt. Generated candidates remember the chosen strategy and duration, and adoption remains explicit.
 
 ## Optional AI integration
 

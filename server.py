@@ -17,6 +17,7 @@ if ROOT_DIR not in sys.path:
 from backend.camera_moves import CAMERA_MOVE_LIBRARY, build_camera_move_prompt, extract_shot_prompt_params
 from backend.composition import check_plan_composition_recheck, is_shot_composition_unconfirmed
 from backend.db import WorkbenchDB
+from backend.director_strategy import get_catalog, recommend, resolve_strategy_selection
 from backend.framing_rules import build_offline_supplements
 from backend.llm_client import (
     COMPOSITION_FIELDS,
@@ -209,6 +210,9 @@ def make_handler(app: WorkbenchApp):
                 if path == "/api/camera-moves":
                     return self._send_json(200, {"ok": True, "library": CAMERA_MOVE_LIBRARY})
 
+                if path == "/api/director-strategy/catalog":
+                    return self._send_json(200, {"ok": True, **get_catalog()})
+
                 return self._send_json(404, {"ok": False, "error": f"未知接口: {path}"})
             except Exception as e:
                 return self._send_json(500, {"ok": False, "error": f"服务端异常: {e}"})
@@ -363,6 +367,24 @@ def make_handler(app: WorkbenchApp):
 
                 if path == "/api/ai/generate-plans":
                     return self._handle_ai_plans(body)
+
+                if path == "/api/director-strategy/recommend":
+                    tree = app.db.get_project_tree(body.get("project_id")) if body.get("project_id") else None
+                    if tree:
+                        for episode in tree.get("episodes") or []:
+                            segments = episode.get("segments") or []
+                            for index, segment in enumerate(segments):
+                                if segment["id"] == body.get("segment_id"):
+                                    try:
+                                        result = recommend(
+                                            segment, index=index, count=len(segments),
+                                            stage=body.get("stage", "auto"), scene=body.get("scene", "auto"),
+                                            duration=body.get("duration", 15),
+                                        )
+                                    except (ValueError, TypeError) as exc:
+                                        return self._send_json(400, {"ok": False, "error": str(exc)})
+                                    return self._send_json(200, {"ok": True, **result})
+                    return self._send_json(404, {"ok": False, "error": "当前项目或段落不存在"})
 
                 if path == "/api/camera-moves/generate":
                     shot = app.db.get_shot(body.get("shot_id")) if body.get("shot_id") else None
@@ -892,6 +914,19 @@ def make_handler(app: WorkbenchApp):
             if not seg:
                 return self._send_json(404, {"ok": False, "error": "段落不存在"})
 
+            strategy_meta = None
+            strategy_id = body.get("strategy_id")
+            if strategy_id:
+                try:
+                    hint, strategy_meta = resolve_strategy_selection(
+                        strategy_id, body.get("strategy_duration", 15), seg,
+                        body.get("strategy_auxiliary_ids"),
+                    )
+                except ValueError as exc:
+                    return self._send_json(400, {"ok": False, "error": str(exc)})
+                director_hint = f"{hint}\n用户补充要求：{director_hint}"
+                strategy_meta["mode"] = "local_hint" if offline else "ai_hint"
+
             prev_ctx, next_ctx = ("", "")
             if pid:
                 tree = app.db.get_project_tree(pid)
@@ -899,10 +934,14 @@ def make_handler(app: WorkbenchApp):
                     prev_ctx, next_ctx = _build_segment_context(tree, seg_id)
             if offline:
                 plans = generate_offline_candidate_plans(seg, prev_ctx, next_ctx, director_hint=director_hint)
+                if strategy_meta:
+                    plans["directorStrategy"] = strategy_meta
                 updated_seg = app.db.update_segment(seg_id, {"candidate_plans": plans})
                 return self._send_json(200, {"ok": True, "segment": updated_seg, "meta": {"model": "local_rules"}})
 
             plans, meta = app.llm.generate_dual_plans(seg, prev_ctx, next_ctx, director_hint=director_hint)
+            if strategy_meta:
+                plans["directorStrategy"] = strategy_meta
             updated_seg = app.db.update_segment(seg_id, {"candidate_plans": plans})
             return self._send_json(200, {"ok": True, "segment": updated_seg, "meta": meta})
 

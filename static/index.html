@@ -132,11 +132,27 @@
     <!-- 右栏：双方案搭配 / 单镜精修与锁定 / 查漏补镜 -->
     <aside class="pane pane-right">
       <div class="tab-bar">
+        <button class="tab-btn" data-tab="director">导演策略</button>
         <button class="tab-btn active" data-tab="plans">双方案搭配</button>
         <button class="tab-btn" data-tab="inspector">单镜精修 &amp; 锁定</button>
         <button class="tab-btn" data-tab="supplements">
           查漏补镜 <span id="supBadgeCount" class="badge badge-amber hidden">0</span>
         </button>
+      </div>
+
+      <div id="tab-director" class="tab-panel">
+        <div class="tool-card director-controls">
+          <h3>智能导演策略</h3>
+          <p class="hint-text">根据原文线索推荐拍法与情绪节奏。支持时间轴组合与辅助策略；不会自动修改分镜。</p>
+          <div class="director-filter-grid">
+            <label>叙事阶段<select id="directorStage" class="text-input"><option value="auto">自动判断</option></select></label>
+            <label>场景类型<select id="directorScene" class="text-input"><option value="auto">自动识别</option></select></label>
+            <label>目标时长（秒）<input id="directorDuration" class="text-input" type="number" min="0.5" max="90" step="0.1" value="15" /></label>
+            <button id="btnDirectorRecommend" type="button" class="btn btn-primary" disabled>推荐拍法</button>
+          </div>
+          <div id="directorResultMeta" class="meta-line mt-8" role="status" aria-live="polite"></div>
+        </div>
+        <div id="directorRecommendations" aria-live="polite"></div>
       </div>
 
       <!-- Tab 1: 双方案搭配 -->
@@ -146,6 +162,7 @@
             <button id="btnAiGeneratePlans" class="btn btn-primary">AI 自动搭配两套方案</button>
             <button id="btnOfflineGeneratePlans" class="btn btn-ghost" title="无需接口密钥，按规则生成两套对比示范">本地规则生成参考</button>
           </div>
+          <div id="directorPlanSelection" class="director-selection hidden"></div>
           <input id="directorHintInput" type="text" class="text-input mt-6" placeholder="可选：补充本段执导要求（如：重点突出停笔动作与桌面手机位置）" />
           <div id="planGenMeta" class="meta-line mt-6"></div>
         </div>
@@ -836,5 +853,6 @@
   </div>
 
   <script src="/app.js"></script>
+  <script src="/director_strategy.js"></script>
 </body>
 </html>

@@ -210,6 +210,7 @@ function activateTab(tabName) {
   document.querySelectorAll(".tab-panel").forEach((panel) => {
     panel.classList.toggle("active", panel.id === `tab-${tabName}`);
   });
+  if (tabName === "director") directorStrategy.onContext();
 }
 
 function renderAll() {
@@ -1533,10 +1534,12 @@ function renderRightPane() {
   renderCandidatePlans();
   renderInspector();
   renderSupplements();
+  directorStrategy.onContext();
 }
 
 function renderCandidatePlans() {
   const seg = getCurrentSegment();
+  directorStrategy.renderPlanSelection();
   const container = $("candidatePlansContainer");
   const metaEl = $("planGenMeta");
   if (!seg) {
@@ -1554,6 +1557,9 @@ function renderCandidatePlans() {
   metaEl.textContent = `最近生成：${plans.generatedAt || "-"} · 来源：${plans.modelUsed || "-"} · 当前选用：${
     plans.activeScheme === "A" ? "方案 A" : plans.activeScheme === "B" ? "方案 B" : "自定义混合"
   }`;
+  if (plans.directorStrategy) {
+    metaEl.textContent += ` · 导演策略：${plans.directorStrategy.name}（${plans.directorStrategy.duration}秒参考）`;
+  }
 
   const renderScheme = (key, scheme) => {
     if (!scheme) return "";
@@ -2971,6 +2977,7 @@ function bindEvents() {
       markSaved();
       renderCenterPane();
       renderInspector();
+      directorStrategy.invalidate(seg.id);
     } catch (e) {
       showAlert("保存原文失败", e.message);
     }
@@ -3069,6 +3076,7 @@ function bindEvents() {
           segment_id: seg.id,
           offline,
           director_hint: $("directorHintInput").value.trim(),
+          ...directorStrategy.planParams(seg.id),
         }),
       });
       replaceSegmentInTree(data.segment);
@@ -3089,6 +3097,7 @@ function bindEvents() {
 
   $("btnAiGeneratePlans").addEventListener("click", () => handleGeneratePlans(false));
   $("btnOfflineGeneratePlans").addEventListener("click", () => handleGeneratePlans(true));
+  directorStrategy.bind();
 
   // Check supplements
 
