@@ -63,9 +63,33 @@ Open **分镜审查 (Storyboard audit)** in the right-hand panel. Leave the targ
 
 Optional AI deep review sends the selected segment and adjacent boundary shots to the configured provider only when requested, and may incur API costs. It can suggest checks for narrative causality, props, injuries, blocking, light and temporal transitions. Each displayed suggestion must cite exact supplied text; the model's interpretation is not verified. This review does not inspect generated footage, prove visual continuity or guarantee quality. Re-run when the source or shots change.
 
-## Director production studio (v0.7.0, retains v0.4-v0.6)
+## Director production studio (v0.9.0, retains v0.4-v0.8)
 
-Open **导演制作台 v0.7 (Director production studio)** in the top bar. Production notes use the existing project/episode/segment/shot IDs and are saved separately in the same local SQLite database without overwriting approved scripts or locked shot fields.
+Open **导演制作台 v0.9 (Director production studio)** in the top bar. Production notes use the existing project/episode/segment/shot IDs and are saved separately in the same local SQLite database without overwriting approved scripts or locked shot fields.
+
+### Dynamic camera director (v0.9)
+
+- 13 built-in moves with adjustable magnitude: dolly, truck, pan, orbit, pedestal, zoom and actor follow. Existing actor keys are preserved when a preset replaces camera keys; inserting orbit waypoints can change eased pacing.
+- Switch between linear and smooth time-aware camera paths; enable orange path nodes to drag key positions and adjust their height. Playback, monitor, timeline previews and WebM use the same motion sampler.
+- Free camera, look-at target and fixed-relative-position tracking modes. Tracking relies on recorded actor motion, respects room boundaries, and does not yet perform collision avoidance or synthesize walking animation.
+- Five real rendered, clickable time samples, plus time-coded Chinese motion descriptions integrated into the existing video prompt for adopted stages. Original dialogue remains intact.
+- Legacy projects default to linear, free camera. No additional runtime or AI API is required.
+
+### AI-assisted set modelling and camera coverage (v0.8)
+
+Expand the modelling panel in the 3D studio. Describe a scene, choose room dimensions and use the offline template planner or explicitly invoke the already-configured AI model. The model may incur API usage and returns a bounded, editable component JSON blueprint, not executable code.
+
+- Layouts work without additional software as geometric placeholders. With an explicitly configured Sculta CLI, the adapter compiles validated parameters into original Sculta-Pipe scripts and imports individual self-contained GLB components. Adjust their position, rotation, size and elevation independently; imported GLB sizes are measured in metres, constrained to the editor's range.
+- Optional independently installed [Sculta](https://github.com/wrong-nebula/sculta) (Node.js 18+) is never bundled or automatically downloaded. Launch with an explicit absolute path:
+
+```powershell
+python server.py --port 8765 --open --sculta-cli "C:\path\to\node_modules\sculta-3d\bin\sculta.mjs"
+```
+
+Alternatively set `SCULTA_CLI` before launch. Local-only modelling endpoints bound request sizes, component counts and execution time. Do not expose the local workbench to an untrusted network.
+
+- The coverage planner estimates wide, medium, close, high-angle, reverse and over-the-shoulder cameras using subject positions, perspective and approximate geometry obstruction; it prioritizes the existing axis side. Review the warning text and visually confirm all shots. Apply a chosen camera explicitly or export a single PNG contact sheet of the same set without changing the shot.
+- Geometric previs only: complex offline shapes are placeholders, and the camera heuristic does not guarantee photorealistic output, exact framing or occlusion. Up to 20 blueprint components, 100 objects per shot, 4 MiB per GLB, 16 MiB per production record.
 
 ### New: 3D previs and animated blocking
 

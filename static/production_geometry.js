@@ -14,7 +14,7 @@
   function newShot() {
     return { room: { width: 12, depth: 8 }, camera: { x: 3, y: 6, tx: 6, ty: 3, height: 1.6, pitch: 0, lens: 35, aspect: '16:9' },
       objects: [], axis: [], sample: false, staged: false, refs: [], states: {}, sceneId: '', transition: 'unknown', duration: null, firstFrame:'', lastFrame:'',
-      frameNote: '', note: '', status: 'planned', acceptance: '', attempts: [], motion: [], motionEase:'linear', light:'studio' };
+      frameNote: '', note: '', status: 'planned', acceptance: '', attempts: [], motion: [], motionEase:'linear', motionPath:'linear', motionFollow:'none', motionTarget:'', light:'studio' };
   }
   function basis(c) {
     const dx = c.tx-c.x, dy = c.ty-c.y, coincident = Math.hypot(dx,dy)<.00001;
@@ -127,7 +127,7 @@
           const c=r.camera, b=basis(c);
           lines.push(`调度参考（需人工核对与原分镜是否一致）：${c.aspect}，${c.lens}mm 等效焦距，机高 ${fmt(c.height)}m，${c.pitch>0?'俯':c.pitch<0?'仰':'平'}拍 ${Math.abs(c.pitch)}°，位置 (${fmt(c.x)},${fmt(c.y)})，朝向 (${fmt(c.tx)},${fmt(c.ty)})，水平视角 ${fmt(deg(b.hfov))}°。`);
           r.objects.forEach(o=>lines.push(`站位：${o.name||doc.assets.find(a=>a.id===o.assetId)?.name||'未命名'} (${fmt(o.x)},${fmt(o.y)})，朝向 ${fmt(o.angle)}°${refNumbers[o.assetId]?'，参考 '+refNumbers[o.assetId]:''}。`));
-          if(r.motion?.length){lines.push(`动态预演关键帧（${r.motionEase==='smooth'?'缓入缓出':'线性'}；预览并非真实成片，核对锁定的原运镜）：`);for(const k of r.motion){const c=k.camera;lines.push(`${fmt(k.time*d)}秒：机位 (${fmt(c.x)},${fmt(c.y)})，瞄准 (${fmt(c.tx)},${fmt(c.ty)})，机高 ${fmt(c.height)}m，俯仰 ${fmt(c.pitch)}°，${fmt(c.lens)}mm；${Object.entries(k.objects||{}).filter(([id])=>r.objects.some(o=>o.id===id)).map(([id,o])=>`${r.objects.find(x=>x.id===id)?.name||'人物/道具'} (${fmt(o.x)},${fmt(o.y)}) 朝向 ${fmt(o.angle)}°`).join('；')}`);}}
+          if(r.motion?.length){const moves=globalThis.PrevisLogic?.describeMotion(r,d)||[];if(moves.length)lines.push('运镜时间段（根据实际预演轨迹推导，需核对原分镜）：',...moves);lines.push(`动态预演关键帧（${r.motionEase==='smooth'?'缓入缓出':'线性'}；预览并非真实成片，核对锁定的原运镜）：`);for(const k of r.motion){const c=globalThis.PrevisLogic?.sample(r,k.time).camera||k.camera;lines.push(`${fmt(k.time*d)}秒：机位 (${fmt(c.x)},${fmt(c.y)})，瞄准 (${fmt(c.tx)},${fmt(c.ty)})，机高 ${fmt(c.height)}m，俯仰 ${fmt(c.pitch)}°，${fmt(c.lens)}mm；${Object.entries(k.objects||{}).filter(([id])=>r.objects.some(o=>o.id===id)).map(([id,o])=>`${r.objects.find(x=>x.id===id)?.name||'人物/道具'} (${fmt(o.x)},${fmt(o.y)}) 朝向 ${fmt(o.angle)}°`).join('；')}`);}}
         }
         for(const [aid,st] of Object.entries(r.states)) for(const phase of ['start','end']) {const info=Object.entries(st[phase]||{}).filter(([,v])=>v).map(([k,v])=>`${STATE_FIELDS[k]||k}：${v}`).join('；');if(info)lines.push(`${doc.assets.find(a=>a.id===aid)?.name||aid} ${phase==='start'?'起始':'结束'}：${info}`);}
         const localRefs=[...new Set([...r.refs,...(!r.sample?r.objects.map(o=>o.assetId).filter(Boolean):[]),r.sceneId].filter(Boolean))].map(id=>refNumbers[id]).filter(Boolean);

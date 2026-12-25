@@ -175,6 +175,9 @@ def normalize_workspace(value):
             if assets[-1]["kind"] != "prop":
                 raise ValueError("GLB model is supported for prop assets only")
             assets[-1]["model"] = _model(a["model"])
+            if "modelSize" in a:
+                size = _object(a["modelSize"], "model size")
+                assets[-1]["modelSize"] = {k: _number(size.get(k), k, .05, 20) for k in ("width", "height", "depth")}
     asset_ids = _unique(assets, "asset.id")
     asset_kinds = {a["id"]: a["kind"] for a in assets}
     shots = {}
@@ -210,6 +213,13 @@ def normalize_workspace(value):
                 objects[-1]["pose"] = _pose(ob["pose"])
             if objects[-1]["kind"] == "prop":
                 objects[-1]["shape"] = _choice(ob.get("shape", "box"), "prop shape", ("box", "table", "chair", "wall", "pillar", "sphere", "model"))
+                if "elevation" in ob:
+                    objects[-1]["elevation"] = _number(ob["elevation"], "elevation", 0, 12)
+                if "color" in ob:
+                    color = ob["color"]
+                    if not isinstance(color, int) or isinstance(color, bool) or not 0 <= color <= 0xffffff:
+                        raise ValueError("Invalid prop color")
+                    objects[-1]["color"] = color
         objects_ids = _unique(objects, "object.id")
         refs = _array(sh.get("refs", []), "refs", 500)
         if any(not isinstance(ref, str) or ref not in asset_ids for ref in refs):
@@ -254,6 +264,12 @@ def normalize_workspace(value):
                       "attempts": attempts}
         shots[sid]["motion"] = _motion(sh.get("motion", []), {o["id"]: o["kind"] for o in objects})
         shots[sid]["motionEase"] = _choice(sh.get("motionEase", "linear"), "motion interpolation", ("linear", "smooth"))
+        shots[sid]["motionPath"] = _choice(sh.get("motionPath", "linear"), "camera path", ("linear", "curve"))
+        motion_target = _text(sh.get("motionTarget", ""), "motionTarget", 80)
+        valid_targets = {o["id"] for o in objects if o["kind"] == "character"}
+        shots[sid]["motionTarget"] = motion_target if motion_target in valid_targets else ""
+        follow = _choice(sh.get("motionFollow", "none"), "camera tracking", ("none", "look", "follow"))
+        shots[sid]["motionFollow"] = follow if shots[sid]["motionTarget"] else "none"
         shots[sid]["light"] = _choice(sh.get("light", "studio"), "light", ("studio", "day", "night", "warm"))
     threads = []
     for raw in _array(doc.get("threads", []), "threads", 1000):

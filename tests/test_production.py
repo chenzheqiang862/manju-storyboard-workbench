@@ -106,14 +106,24 @@ class ProductionTests(unittest.TestCase):
         sh["motion"] = [{"time": 1, "camera": cam, "objects": {"obj_1": {"x": 8, "y": 3, "angle": 90, "pose": sh["objects"][0]["pose"]}}},
                         {"time": 0, "camera": cam, "objects": {}}]
         sh["motionEase"] = "smooth"
+        sh["motionPath"] = "curve"
+        sh["motionTarget"] = "obj_1"
+        sh["motionFollow"] = "follow"
         sh["light"] = "night"
         saved = self.store.save(self.pid, 0, doc)["workspace"]["shots"][self.sid]
         self.assertEqual([f["time"] for f in saved["motion"]], [0, 1])
         self.assertEqual(saved["motion"][1]["objects"]["obj_1"]["pose"][0], [0, .1, 0])
         self.assertEqual(saved["light"], "night")
+        self.assertEqual(saved["motionPath"], "curve")
+        self.assertEqual(saved["motionTarget"], "obj_1")
+        self.assertEqual(saved["motionFollow"], "follow")
         self.assertEqual(self.db.get_shot(self.sid)["dialogue_text"], "Do not change.")
         legacy = normalize_workspace(self.example())["shots"][self.sid]
         self.assertEqual(legacy["motion"], [])
+        self.assertEqual(legacy["motionPath"], "linear")
+        self.assertEqual(legacy["motionFollow"], "none")
+        sh["motionTarget"] = "deleted_character"
+        self.assertEqual(normalize_workspace(doc)["shots"][self.sid]["motionFollow"], "none")
         self.assertEqual(legacy["light"], "studio")
         sh["motion"][0]["camera"]["lens"] = 999
         with self.assertRaises(ValueError):

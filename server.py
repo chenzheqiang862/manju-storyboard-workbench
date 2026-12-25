@@ -20,6 +20,7 @@ from backend.db import WorkbenchDB
 from backend.director_strategy import get_catalog, recommend, resolve_strategy_selection
 from backend.storyboard_audit import audit_segment, model_review_context, validate_model_findings
 from backend.production import MAX_DOCUMENT_BYTES, ProductionConflict, ProductionStore
+from backend.sculta_bridge import ScultaBridge, offline_plan, ai_plan, validate_plan
 from backend.framing_rules import build_offline_supplements
 from backend.llm_client import (
     COMPOSITION_FIELDS,
@@ -78,10 +79,11 @@ def _build_segment_context(tree: dict, segment_id: str) -> tuple[str, str]:
 
 
 class WorkbenchApp:
-    def __init__(self, data_dir: str, config_path: str):
+    def __init__(self, data_dir: str, config_path: str, sculta_cli=None):
         self.db = WorkbenchDB(os.path.join(data_dir, "workbench.db"))
         self.production = ProductionStore(self.db)
         self.llm = LLMClient(config_path)
+        self.sculta = ScultaBridge(sculta_cli)
         self.supplement_lock = threading.Lock()
 
 
@@ -150,6 +152,9 @@ def make_handler(app: WorkbenchApp):
             try:
                 if path == "/api/health":
                     return self._send_json(200, {"ok": True, "service": "manju-storyboard-workbench"})
+
+                if path == "/api/sculta/status":
+                    return self._send_json(200, {"ok": True, **app.sculta.status()})
 
                 if path == "/api/state":
                     projects = app.db.list_projects()
@@ -231,6 +236,34 @@ def make_handler(app: WorkbenchApp):
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
             try:
+                if path in ("/api/sculta/plan", "/api/sculta/build", "/api/sculta/validate"):
+                    # An explicitly enabled external engine is a local-only facility.
+                    origin = self.headers.get("Origin")
+                    host = self.headers.get("Host", "")
+                    if (self.client_address[0] not in ("127.0.0.1", "::1")
+                            or (origin and urllib.parse.urlparse(origin).netloc != host)
+                            or host.split(":")[0] not in ("localhost", "127.0.0.1")):
+                        return self._send_json(403, {"ok": False, "error": "Local modelling endpoint only"})
+                    if self.headers.get_content_type() != "application/json":
+                        return self._send_json(415, {"ok": False, "error": "JSON required"})
+                    if not 0 < int(self.headers.get("Content-Length") or 0) <= 65536:
+                        return self._send_json(413, {"ok": False, "error": "Request too large"})
+                    try:
+                        payload = self._read_json()
+                        if not isinstance(payload, dict):
+                            raise ValueError("Expected a JSON object")
+                        if path.endswith("/build"):
+                            return self._send_json(200, {"ok": True, **app.sculta.build(payload.get("plan"))})
+                        if path.endswith("/validate"):
+                            return self._send_json(200, {"ok": True, "plan": validate_plan(payload.get("plan"))})
+                        desc = payload.get("description", "")
+                        w, d, h = (payload.get("width", 12), payload.get("depth", 8), payload.get("height", 3))
+                        plan = ai_plan(app.llm, desc, w, d, h) if payload.get("ai") is True else offline_plan(desc, payload.get("preset", "auto"), w, d, h)
+                        return self._send_json(200, {"ok": True, "plan": plan})
+                    except LLMError as e:
+                        return self._send_json(e.status_code, {"ok": False, "error": e.message})
+                    except (ValueError, TypeError) as e:
+                        return self._send_json(400, {"ok": False, "error": str(e)})
                 production = re.fullmatch(r"/api/projects/([^/]+)/production", path)
                 if production:
                     if self.headers.get_content_type() != "application/json":
@@ -1051,9 +1084,10 @@ def main():
     parser.add_argument("--open", action="store_true", help="启动后自动打开默认浏览器")
     parser.add_argument("--data-dir", default=os.path.join(ROOT_DIR, "data"))
     parser.add_argument("--config", default=os.path.join(ROOT_DIR, "config", "llm.config.json"))
+    parser.add_argument("--sculta-cli", default=os.environ.get("SCULTA_CLI"), help="Optional locally installed sculta-3d/bin/sculta.mjs")
     args = parser.parse_args()
 
-    app = WorkbenchApp(args.data_dir, args.config)
+    app = WorkbenchApp(args.data_dir, args.config, args.sculta_cli)
     server = ExclusiveThreadingHTTPServer((args.host, args.port), make_handler(app))
     url = f"http://{args.host}:{args.port}/"
     print(f"[漫剧分镜工作台] 已启动：{url}")

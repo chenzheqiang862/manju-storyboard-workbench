@@ -24,4 +24,5 @@ jobs:
           node-version: '22'
       - run: node --check static/production_workspace.js
       - run: node --check static/studio3d.js
-      - run: node --test tests/test_production_geometry.js tests/test_previs_logic.js
+      - run: node --check static/scene_builder.js
+      - run: node --test tests/test_production_geometry.js tests/test_previs_logic.js tests/test_scene_builder.js
