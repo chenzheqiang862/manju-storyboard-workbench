@@ -63,3 +63,5 @@ test('cost totals include historic attempts, pending attempts excluded from wast
   const m=G.productionSummary([{shot:{id:'a'}}],{shots:{a,b}});
   assert.equal(m.cost,6);assert.equal(m.done,1);assert.equal(m.archivedCost,3);assert.equal(m.rejectRate,.5);assert.equal(m.attempts,3);
 });
+
+test('explicit yaw controls the view independently of target; roll rotates the projected image',()=>{const c={...G.newShot().camera,x:0,y:0,tx:0,ty:5,height:1.6,yaw:0,roll:0};const p=G.project([5,1,1.6],c,960,540);assert.ok(p.x>480);c.roll=90;const q=G.project([5,1,1.6],c,960,540);assert.ok(Math.abs(q.x-480)<1e-8);assert.ok(q.y>270);c.yaw=null;assert.ok(Math.abs(G.project([5,1,1.6],c,960,540).z-1)<1e-8);});

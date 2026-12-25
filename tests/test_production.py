@@ -55,6 +55,22 @@ class ProductionTests(unittest.TestCase):
         self.assertEqual(shot["dialogue_text"], "Do not change.")
         self.assertNotEqual(shot["estimated_duration_sec"], 3.5)
 
+    def test_transform_roundtrip_legacy_and_rotation_keys(self):
+        doc = self.example()
+        shot = doc["shots"][self.sid]
+        shot["camera"].update(yaw=145, roll=-35, pitch=12)
+        shot["objects"][0]["elevation"] = 1.25
+        cam = dict(x=8, y=2, tx=5, ty=4, height=1.8, pitch=12, lens=35, yaw=145, roll=-35)
+        shot["motion"] = [{"time": 0, "camera": cam, "objects": {"obj_1": dict(x=5,y=4,angle=90,elevation=1.25)}}, {"time": 1, "camera": {k:v for k,v in cam.items() if k not in ("yaw","roll")}, "objects": {}}]
+        rec = self.store.save(self.pid, 0, doc)["workspace"]["shots"][self.sid]
+        self.assertEqual(rec["camera"]["yaw"], 145)
+        self.assertEqual(rec["camera"]["roll"], -35)
+        self.assertEqual(rec["objects"][0]["elevation"], 1.25)
+        self.assertEqual(rec["motion"][0]["camera"]["roll"], -35)
+        self.assertEqual(rec["motion"][0]["objects"]["obj_1"]["elevation"], 1.25)
+        self.assertIsNone(rec["motion"][1]["camera"]["yaw"])
+        self.assertEqual(rec["motion"][1]["camera"]["roll"], 0)
+
     def test_revision_conflict_preserves_first_save(self):
         first = self.store.save(self.pid, 0, self.example())
         with self.assertRaises(ProductionConflict):

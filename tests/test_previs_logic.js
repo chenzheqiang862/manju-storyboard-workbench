@@ -27,7 +27,7 @@ test('camera presets generate bounded editable keys and preserve all original ac
  for(const move of Object.keys(P.MOVES)){
    const result=P.makeMove(s,move,'actor',1),q={...s,...result};assert.ok(q.motion.length>=3&&q.motion.length<=24);
    for(const k of s.motion){const matched=q.motion.find(x=>x.time===k.time);assert.ok(matched);assert.equal(matched.objects.actor.x,k.objects.actor.x);assert.deepEqual(matched.objects.actor.pose,k.objects.actor.pose);}
-   for(const k of q.motion){assert.ok(P.CAM.every(field=>Number.isFinite(k.camera[field])));assert.ok(k.camera.x>=0&&k.camera.x<=s.room.width);}
+   for(const k of q.motion){assert.ok(P.CAM.every(field=>field==='yaw'&&k.camera[field]===null||Number.isFinite(k.camera[field])));assert.ok(k.camera.x>=0&&k.camera.x<=s.room.width);}
    assert.ok(P.describeMotion(q,15).length);if(move.startsWith('orbit'))assert.equal(q.motionPath,'curve');
  }
  assert.equal(JSON.stringify(s),original);assert.throws(()=>P.makeMove(s,'follow','missing'),/人物/);
@@ -36,3 +36,5 @@ test('Chinese camera prompt describes actual push, zoom and tracking and duratio
  const s=scene();for(const [move,pattern] of [['push',/推进/],['zoomIn',/变焦拉近/],['follow',/跟拍Actor/]]){
  const q={...s,...P.makeMove(s,move,'actor',1)};const desc=P.describeMotion(q,15).join(' ');assert.match(desc,pattern);assert.match(desc,/0—15秒/);}
 });
+
+test('axis dragging projects pointer onto one axis; angle keyframes preserve wrapped rotations and elevation',()=>{const s=G.newShot();s.objects=[{id:'a',kind:'character',x:2,y:2,angle:0,height:1.7}];s.camera.yaw=170;s.camera.roll=170;P.putKey(s,0);s.camera.yaw=-170;s.camera.roll=-170;s.objects[0].elevation=2;P.putKey(s,1);const q=P.sample(s,.5);assert.ok(Math.abs(q.camera.yaw)===180);assert.ok(Math.abs(q.camera.roll)===180);assert.equal(q.objects[0].elevation,1);assert.equal(P.axisDragDelta(30,20,60,0,2),1);assert.equal(P.axisDragDelta(30,-40,0,0,2),1);assert.ok(P.describeMotion(s,15)[0].includes('横滚'));});

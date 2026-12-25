@@ -132,6 +132,8 @@ def _motion(value, object_kinds):
         cam = {k: _number(c.get(k), k, low, high) for k, low, high in (
             ("x", 0, 100), ("y", 0, 100), ("tx", 0, 100), ("ty", 0, 100),
             ("height", .1, 20), ("pitch", -75, 75), ("lens", 10, 200))}
+        cam["yaw"] = None if c.get("yaw") is None else _number(c["yaw"], "yaw", -180, 180)
+        cam["roll"] = _number(c.get("roll", 0), "roll", -180, 180)
         objs = {}
         for oid, raw in _object(f.get("objects", {}), "keyframe objects").items():
             _id(oid, "keyframe object")
@@ -140,6 +142,8 @@ def _motion(value, object_kinds):
                 continue
             o = _object(raw, "keyframe object")
             entry = {k: _number(o.get(k), k, lo, hi) for k, lo, hi in (("x", 0, 100), ("y", 0, 100), ("angle", -360, 360))}
+            if "elevation" in o:
+                entry["elevation"] = _number(o["elevation"], "elevation", 0, 12)
             if object_kinds[oid] == "character" and "pose" in o:
                 entry["pose"] = _pose(o["pose"])
             objs[oid] = entry
@@ -195,6 +199,8 @@ def normalize_workspace(value):
             ("x", room["width"] * .25, 0, room["width"]), ("y", room["depth"] * .75, 0, room["depth"]),
             ("tx", room["width"] * .5, 0, room["width"]), ("ty", room["depth"] * .375, 0, room["depth"]),
             ("height", 1.6, .1, 20), ("pitch", 0, -75, 75), ("lens", 35, 10, 200))}
+        cam["yaw"] = None if camera.get("yaw") is None else _number(camera["yaw"], "yaw", -180, 180)
+        cam["roll"] = _number(camera.get("roll", 0), "roll", -180, 180)
         cam["aspect"] = _choice(camera.get("aspect", "16:9"), "aspect", ("16:9", "9:16", "2.39:1", "4:3", "1:1"))
         objects = []
         for raw_obj in _array(sh.get("objects", []), "objects", 100):
@@ -211,10 +217,10 @@ def normalize_workspace(value):
                                 ("depth", .4, .05, 20), ("angle", 0, -360, 360))}})
             if objects[-1]["kind"] == "character" and "pose" in ob:
                 objects[-1]["pose"] = _pose(ob["pose"])
+            if "elevation" in ob:
+                objects[-1]["elevation"] = _number(ob["elevation"], "elevation", 0, 12)
             if objects[-1]["kind"] == "prop":
                 objects[-1]["shape"] = _choice(ob.get("shape", "box"), "prop shape", ("box", "table", "chair", "wall", "pillar", "sphere", "model"))
-                if "elevation" in ob:
-                    objects[-1]["elevation"] = _number(ob["elevation"], "elevation", 0, 12)
                 if "color" in ob:
                     color = ob["color"]
                     if not isinstance(color, int) or isinstance(color, bool) or not 0 <= color <= 0xffffff:

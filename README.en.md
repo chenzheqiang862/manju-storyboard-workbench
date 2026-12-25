@@ -8,6 +8,13 @@ The interface and built-in demo are currently in Chinese. The project addresses 
 
 ![Storyboard editor with the Rainy Teahouse demo](rainy-teahouse-workbench.png)
 
+
+## v0.10.0: XYZ camera controls
+
+- Move the camera, objects, actors or selected path keyframes with RGB axis handles: X lateral, Y elevation, Z depth.
+- Switch to camera rotation for pitch (±75°), yaw and roll; the live monitor updates immediately. Numeric fields allow precision.
+- Select an orange path keyframe to edit its xyz and rotation. Look-at/follow modes control pitch and yaw; roll remains editable. Legacy y stores floor depth (shown as Z in 3D). Old records default to target-based yaw and zero roll.
+
 ## Quick start
 
 Python 3.14 is recommended; the application uses the Python standard library. Download the repository and run from its root:
