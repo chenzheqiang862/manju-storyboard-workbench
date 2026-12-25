@@ -4,9 +4,12 @@ import binascii
 import json
 import math
 import re
+import struct
 
 MAX_DOCUMENT_BYTES = 16 * 1024 * 1024
 MAX_IMAGE_BYTES = 1024 * 1024
+MAX_MODEL_BYTES = 4 * 1024 * 1024
+MODEL_RE = re.compile(r"data:model/gltf-binary;base64,([A-Za-z0-9+/=]+)\Z")
 ID_RE = re.compile(r"[A-Za-z0-9_-]{1,80}\Z")
 IMAGE_RE = re.compile(r"data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)\Z")
 STATE_FIELDS = ("wardrobe", "injury", "props", "emotion", "stance")
@@ -75,6 +78,75 @@ def _image(value, label):
     return value
 
 
+def _model(value):
+    if value == "":
+        return value
+    match = MODEL_RE.fullmatch(_text(value, "model", 4 * MAX_MODEL_BYTES // 3 + 100))
+    if not match:
+        raise ValueError("model: expected embedded GLB")
+    try:
+        raw = base64.b64decode(match.group(1), validate=True)
+        if len(raw) > MAX_MODEL_BYTES or len(raw) < 20 or struct.unpack_from("<4sII", raw) != (b"glTF", 2, len(raw)):
+            raise ValueError("invalid GLB header")
+        size, kind = struct.unpack_from("<I4s", raw, 12)
+        if kind != b"JSON" or not size or size % 4 or 20 + size > len(raw):
+            raise ValueError("invalid GLB JSON chunk")
+        meta = _object(json.loads(raw[20:20 + size]), "GLB JSON")
+        if meta.get("asset", {}).get("version") != "2.0":
+            raise ValueError("GLB 2.0 required")
+        # Only self-contained files: reject any URI, including nested extension URIs.
+        def embedded(v):
+            if isinstance(v, dict):
+                for k, x in v.items():
+                    if k.lower() == "uri" and (not isinstance(x, str) or not x.startswith("data:")):
+                        raise ValueError("external GLB URI prohibited")
+                    embedded(x)
+            elif isinstance(v, list):
+                for x in v:
+                    embedded(x)
+        embedded(meta)
+        if set(meta.get("extensionsRequired", [])) & {"KHR_draco_mesh_compression", "KHR_texture_basisu", "EXT_meshopt_compression"}:
+            raise ValueError("compressed GLB requires unsupported decoder")
+    except (ValueError, TypeError, AttributeError, struct.error, binascii.Error, RecursionError) as exc:
+        raise ValueError("invalid or unsupported self-contained GLB (max 4 MiB)") from exc
+    return value
+
+
+def _pose(value):
+    points = _array(value, "pose", 15)
+    if len(points) != 15 or any(not isinstance(p, list) or len(p) != 3 for p in points):
+        raise ValueError("pose requires 15 xyz points")
+    return [[_number(v, "joint", -2, 2) for v in point] for point in points]
+
+
+def _motion(value, object_kinds):
+    frames = []
+    times = set()
+    for frame in _array(value, "motion", 24):
+        f = _object(frame, "keyframe")
+        t = _number(f.get("time"), "time", 0, 1)
+        if t in times:
+            raise ValueError("duplicate keyframe time")
+        times.add(t)
+        c = _object(f.get("camera"), "keyframe camera")
+        cam = {k: _number(c.get(k), k, low, high) for k, low, high in (
+            ("x", 0, 100), ("y", 0, 100), ("tx", 0, 100), ("ty", 0, 100),
+            ("height", .1, 20), ("pitch", -75, 75), ("lens", 10, 200))}
+        objs = {}
+        for oid, raw in _object(f.get("objects", {}), "keyframe objects").items():
+            _id(oid, "keyframe object")
+            # Deleted objects may remain in older local drafts; remove their tracks.
+            if oid not in object_kinds:
+                continue
+            o = _object(raw, "keyframe object")
+            entry = {k: _number(o.get(k), k, lo, hi) for k, lo, hi in (("x", 0, 100), ("y", 0, 100), ("angle", -360, 360))}
+            if object_kinds[oid] == "character" and "pose" in o:
+                entry["pose"] = _pose(o["pose"])
+            objs[oid] = entry
+        frames.append({"time": t, "camera": cam, "objects": objs})
+    return sorted(frames, key=lambda f: f["time"])
+
+
 def _unique(items, label):
     seen = set()
     for item in items:
@@ -99,6 +171,10 @@ def normalize_workspace(value):
                        "kind": _choice(a.get("kind"), "asset.kind", ("character", "scene", "prop", "costume", "voice", "other")),
                        **_strings(a, ("name", "description", "reference")),
                        "image": _image(a.get("image", ""), "asset.image")})
+        if a.get("model", ""):
+            if assets[-1]["kind"] != "prop":
+                raise ValueError("GLB model is supported for prop assets only")
+            assets[-1]["model"] = _model(a["model"])
     asset_ids = _unique(assets, "asset.id")
     asset_kinds = {a["id"]: a["kind"] for a in assets}
     shots = {}
@@ -130,6 +206,10 @@ def normalize_workspace(value):
                                 ("x", 0, 0, room["width"]), ("y", 0, 0, room["depth"]),
                                 ("height", 1.7, .05, 20), ("width", .5, .05, 20),
                                 ("depth", .4, .05, 20), ("angle", 0, -360, 360))}})
+            if objects[-1]["kind"] == "character" and "pose" in ob:
+                objects[-1]["pose"] = _pose(ob["pose"])
+            if objects[-1]["kind"] == "prop":
+                objects[-1]["shape"] = _choice(ob.get("shape", "box"), "prop shape", ("box", "table", "chair", "wall", "pillar", "sphere", "model"))
         objects_ids = _unique(objects, "object.id")
         refs = _array(sh.get("refs", []), "refs", 500)
         if any(not isinstance(ref, str) or ref not in asset_ids for ref in refs):
@@ -172,6 +252,9 @@ def normalize_workspace(value):
                       **_strings(sh, ("note", "frameNote", "acceptance")),
                       "status": _choice(sh.get("status", "planned"), "status", ("planned", "generating", "review", "accepted", "redo")),
                       "attempts": attempts}
+        shots[sid]["motion"] = _motion(sh.get("motion", []), {o["id"]: o["kind"] for o in objects})
+        shots[sid]["motionEase"] = _choice(sh.get("motionEase", "linear"), "motion interpolation", ("linear", "smooth"))
+        shots[sid]["light"] = _choice(sh.get("light", "studio"), "light", ("studio", "day", "night", "warm"))
     threads = []
     for raw in _array(doc.get("threads", []), "threads", 1000):
         th = _object(raw, "thread")

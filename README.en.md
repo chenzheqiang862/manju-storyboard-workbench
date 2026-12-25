@@ -63,9 +63,19 @@ Open **分镜审查 (Storyboard audit)** in the right-hand panel. Leave the targ
 
 Optional AI deep review sends the selected segment and adjacent boundary shots to the configured provider only when requested, and may incur API costs. It can suggest checks for narrative causality, props, injuries, blocking, light and temporal transitions. Each displayed suggestion must cite exact supplied text; the model's interpretation is not verified. This review does not inspect generated footage, prove visual continuity or guarantee quality. Re-run when the source or shots change.
 
-## Director production studio (v0.6.0, combined v0.4-v0.6)
+## Director production studio (v0.7.0, retains v0.4-v0.6)
 
-Open **导演制作台 v0.6 (Director production studio)** in the top bar. The five tabs use the existing project/episode/segment/shot IDs, and production notes are saved separately in the same local SQLite database without overwriting approved scripts or locked shot fields.
+Open **导演制作台 v0.7 (Director production studio)** in the top bar. Production notes use the existing project/episode/segment/shot IDs and are saved separately in the same local SQLite database without overwriting approved scripts or locked shot fields.
+
+### New: 3D previs and animated blocking
+
+- The bundled Three.js engine runs locally with no npm install, CDN or API key (WebGL is required; the original 2D blocking remains available). Drag actors, props, camera or aim point in the free viewport and watch the live shot camera. Adjust focal length, pitch, height, aspect, orientation and coarse lighting presets.
+- Pose original geometric mannequins with seven pose presets and fifteen editable XYZ joints. Stage primitive props, furniture and locally imported self-contained, uncompressed GLB 2.0 props (up to 4 MiB per file, 16 MiB total production document). No third-party assets or compressed model decoders are bundled. GLBs are saved as project prop assets, not rigged actors. Use only assets you have rights to distribute.
+- Set an initial keyframe, scrub the timeline, apply the preview to the edit state, change blocking/pose/lens/camera, and record another keyframe. Up to 24 keys per shot with linear or eased interpolation. Play the previs, export PNG or use as geometric first/last reference; WebM export is silent and depends on browser MediaRecorder support. Copy the previous shot's final keyframe state to continue blocking; keys are not copied. Adopted motion keys are added to manual prompt exports while approved dialogue remains unchanged.
+- Import MediaPipe 33-point world-landmarks JSON for an approximate mannequin pose. Optionally run `python tools/extract_pose.py last-frame.png --model pose_landmarker.task --output pose.json` in a separate supported Python environment with MediaPipe and a local model installed. No model weights, automatic video analysis or exact 3D reconstruction are bundled. Review resulting poses manually.
+- Export the current segment as a 24fps OTIO planning timeline with missing-media clip placeholders. No footage is bound or rendered; editor compatibility must be validated before relying on interchange.
+
+Back up the database before upgrading; existing v0.6 records are supported, but older versions may discard new fields if you edit/save with them. See [third-party notices](THIRD_PARTY_NOTICES.md) for the pinned renderer and interoperability details.
 
 - **Camera blocking and framing (v0.5):** load the sample stage; drag the camera, aim point, people or props on the floor plan and see an immediate perspective framing preview. Adjust lens (10–200mm equivalent), camera height, pitch, aspect ratio, room dimensions, object dimensions and facing. The preview shows approximate screen position, front/side/back orientation, distance and frame-edge risks. Choose two asset-linked actors to establish a 180-degree axis; cross-shot comparison requires the same scene, same actor positions and an explicitly continuous transition. Copy a preceding shot's blocking to plan a reverse shot. Sample staging is excluded from video prompts until explicitly adopted. This is static geometric visualization, not photoreal footage, accurate material/lighting/occlusion simulation or automatic camera-motion playback.
 - **Assets and continuity (v0.4):** create character, scene, prop, costume, voice or other references with names, file/reference labels, notes and optional local PNG/JPEG/WebP images (≤1 MiB per image; 16 MiB production-document limit). Voice references are text labels only. Record character start/end wardrobe, injury, props, emotion and stance, carry a previous shot's end state or end frame into the next shot, and mark intentional time/scene jumps.
@@ -84,7 +94,7 @@ Run the offline regression tests from the repository root:
 
 ```sh
 python -m unittest discover -s tests -v
-node --test tests/test_production_geometry.js
+node --test tests/test_production_geometry.js tests/test_previs_logic.js
 ```
 
 Node.js is optional and is only needed for the JavaScript geometry regression tests, not for running the workbench.

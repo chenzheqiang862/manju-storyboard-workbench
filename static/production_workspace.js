@@ -57,17 +57,17 @@
     if(!state.activeProject){showAlert('提示','请先选择项目');return;}
     await flushAllPendingShotSaves();
     if(state.pendingSaves.size||state.pendingPerfSaves.size||state.shotSavesInFlight){showAlert('提示','请先等待原分镜保存完成');return;}
-    projectId=state.activeProject.id;shotId=getCurrentShot()?.id||flat()[0]?.shot.id||'';selected='camera';order=null;dirty=false;conflict=false;tab='stage';
+    projectId=state.activeProject.id;shotId=getCurrentShot()?.id||flat()[0]?.shot.id||'';selected='camera';order=null;dirty=false;conflict=false;tab='stage3d';
     if(!dialog)buildDialog();
     setMessage('正在读取制作资料…');panel.innerHTML='<p class="ps-muted">正在加载…</p>';dialog.showModal();
     try{const data=await api(`/api/projects/${encodeURIComponent(projectId)}/production`);doc=data.workspace;revision=data.revision;renderShell();setMessage(`已连接本地资料 · 版本 ${revision}`,'ok');}
     catch(err){doc=null;setMessage(`加载失败：${err.message}`,'warn');panel.textContent='未能载入制作资料，请关闭窗口后重试。';}
   }
-  async function close(){if(reorderBusy)return; if(doc&&!await flush()){if(!confirm('制作资料尚未保存。确定关闭并丢弃未保存改动？建议先导出草稿。'))return;}if(order&&!confirm('时间轴有未应用的调序，确定放弃？'))return;clearTimeout(timer);dialog.close();doc=null;order=null;}
+  async function close(){if(reorderBusy)return; if(doc&&!await flush()){if(!confirm('制作资料尚未保存。确定关闭并丢弃未保存改动？建议先导出草稿。'))return;}if(order&&!confirm('时间轴有未应用的调序，确定放弃？'))return;clearTimeout(timer);window.Studio3D?.unmount();dialog.close();doc=null;order=null;}
   function buildDialog(){
     dialog=document.createElement('dialog');dialog.id='productionDialog';dialog.className='ps-dialog';dialog.setAttribute('aria-labelledby','psTitle');
-    dialog.innerHTML=`<header class="ps-header"><div><h2 id="psTitle">导演制作台 <small>v0.6</small></h2><div id="psProject" class="ps-muted"></div></div><div class="ps-h-actions"><span id="psMessage" role="status" class="ps-save"></span>${btn('backup','导出制作资料')}${btn('save','保存','ps-primary')}${btn('close','关闭 ✕')}</div></header>
-      <nav class="ps-tabs" aria-label="制作台功能"><button data-tab="stage">机位调度</button><button data-tab="assets">素材库与连续性</button><button data-tab="timeline">时间轴与提示词</button><button data-tab="review">跨集检查与伏笔</button><button data-tab="cost">制作验收与成本</button></nav>
+    dialog.innerHTML=`<header class="ps-header"><div><h2 id="psTitle">导演制作台 <small>v0.7</small></h2><div id="psProject" class="ps-muted"></div></div><div class="ps-h-actions"><span id="psMessage" role="status" class="ps-save"></span>${btn('backup','导出制作资料')}${btn('save','保存','ps-primary')}${btn('close','关闭 ✕')}</div></header>
+      <nav class="ps-tabs" aria-label="制作台功能"><button data-tab="stage3d">三维摄影棚</button><button data-tab="stage">二维机位调度</button><button data-tab="assets">素材库与连续性</button><button data-tab="timeline">时间轴与提示词</button><button data-tab="review">跨集检查与伏笔</button><button data-tab="cost">制作验收与成本</button></nav>
       <div class="ps-context"><label>当前镜头 <select id="psShotSelect" aria-label="当前镜头"></select></label>${btn('prev','上一镜')}${btn('next','下一镜')}${btn('locate','定位到原分镜')}<span id="psShotInfo" class="ps-muted"></span></div><main id="psPanel" class="ps-panel"></main>`;
     document.body.appendChild(dialog);panel=dialog.querySelector('#psPanel');msg=dialog.querySelector('#psMessage');
     dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
@@ -83,7 +83,28 @@
     renderPanel();
   }
   function pickShot(sid){if(sid===shotId)return;if(order&&current()?.seg.id!==flat().find(x=>x.shot.id===sid)?.seg.id){if(!confirm('当前段有未应用的调序，切换后放弃？')){dialog.querySelector('#psShotSelect').value=shotId;return;}order=null;}shotId=sid;selected='camera';renderShell();}
-  function renderPanel(){if(!doc)return;if(tab==='stage')renderStage();else if(tab==='assets')renderAssets();else if(tab==='timeline')renderTimeline();else if(tab==='review')renderReview();else renderCost();}
+  function renderPanel(){window.Studio3D?.unmount();if(!doc)return;if(tab==='stage3d')renderStudio3D();else if(tab==='stage')renderStage();else if(tab==='assets')renderAssets();else if(tab==='timeline')renderTimeline();else if(tab==='review')renderReview();else renderCost();}
+  function renderStudio3D(){
+    if(!ensureShot())return noShot();
+    if(!window.Studio3D){panel.innerHTML='<p class="ps-callout">三维引擎正在加载或浏览器不支持模块。请稍后重新打开此标签，或切换二维机位调度。</p>';return;}
+    window.Studio3D.mount(panel,{
+      record, changed, assets:()=>doc.assets, name:objectName, selection:()=>selected,
+      duration:()=>Math.max(.1,G.plannedDuration(current()?.shot||{},record())||15),
+      message:setMessage, download, demo:demoStage, copy:copyStage,
+      adopt:()=>{if(record().sample&&confirm('确认将此示例采用为当前镜头的真实规划？')){record(true).sample=false;changed();renderPanel();}},
+      add:addObject,
+      remove:oid=>{const r=record(true);r.objects=r.objects.filter(o=>o.id!==oid);r.axis=r.axis.filter(x=>x!==oid);for(const k of r.motion||[])delete k.objects[oid];changed();},
+      importModel:(filename,data)=>{
+        if(doc.assets.length>=500||record().objects.length>=100)return setMessage('素材或场景物件数量已达上限','warn');
+        const name=filename.replace(/\.glb$/i,'').slice(0,100),aid=id();
+        const candidate={id:aid,kind:'prop',name,description:'本地自包含 GLB 模型；由使用者核对授权',reference:filename.slice(0,200),image:'',model:data};
+        const projected=new TextEncoder().encode(JSON.stringify(doc)).length+data.length+1000;
+        if(projected>15*1024*1024)return setMessage('制作资料接近16 MiB上限；请先清理或备份','warn');
+        doc.assets.push(candidate);addObject('prop',aid,name);
+      },
+      exportTimeline:()=>{const shots=current()?.seg.shots||[];if(order)return setMessage('请先应用或取消草拟的调序，再导出时间轴','warn');download(new Blob([JSON.stringify(window.PrevisLogic.otio(shots,doc),null,2)],{type:'application/json'}),`${current()?.seg.seg_code||'segment'}-planning.otio`);setMessage('已导出分镜规划 OTIO，需在剪辑软件中绑定实际素材','ok');}
+    });
+  }
   function ensureShot(){return !!current();}
   function noShot(){panel.innerHTML='<p class="ps-muted">当前项目没有镜头。请先在原工作台添加镜头。</p>';}
   function objectOptions(r,value,placeholder){return opt('',placeholder,!value)+r.objects.filter(o=>o.kind==='character').map(o=>opt(o.id,objectName(o),o.id===value)).join('');}
@@ -169,9 +190,9 @@
     const finish=e=>{if(!drag||drag.pointer!==e.pointerId)return;const moved=drag.moved;drag=null;canvas.classList.remove('dragging');if(moved)changed();if(canvas.hasPointerCapture(e.pointerId))canvas.releasePointerCapture(e.pointerId);};
     canvas.addEventListener('pointerup',finish);canvas.addEventListener('pointercancel',finish);canvas.addEventListener('lostpointercapture',finish);
   }
-  function addObject(kind,aid='',name=''){const r=record(true),o={id:id(),assetId:aid,name:name||asset(aid)?.name||(kind==='character'?'人物 '+(r.objects.length+1):'道具 '+(r.objects.length+1)),kind,x:r.room.width*.5+Math.min(r.room.width*.2,r.objects.length*.4),y:r.room.depth*.4,height:kind==='character'?1.7:1,width:kind==='character'?.5:1,depth:kind==='character'?.35:.7,angle:90};r.objects.push(o);r.staged=true;if(aid&&!r.refs.includes(aid))r.refs.push(aid);selected=o.id;changed();renderStage();}
-  function demoStage(){const r=record(true);if(r.objects.length&&!confirm('示例会替换本镜的调度图，但不改原分镜。继续？'))return;const a={id:id(),assetId:'',name:'人物 A',kind:'character',x:5,y:3,height:1.7,width:.5,depth:.35,angle:0},b={...a,id:id(),name:'人物 B',x:7,angle:180},p={...a,id:id(),name:'桌子',kind:'prop',x:6,y:2.2,height:.85,width:1.8,depth:.8,angle:0};r.room={width:12,depth:8};r.camera={x:3.5,y:6.5,tx:6,ty:3,height:1.55,pitch:3,lens:35,aspect:'16:9'};r.objects=[a,b,p];r.axis=[a.id,b.id];r.sample=true;r.staged=true;selected='camera';changed();renderStage();}
-  function copyStage(){const p=prevRecord();if(!p){setMessage('上一镜没有调度记录','warn');return;}const r=record(true);if(r.objects.length&&!confirm('复制上一镜的场地、摄影机、人物和轴线到本镜？'))return;for(const key of ['room','camera','objects','axis','sceneId'])r[key]=G.copy(p[key]);r.sample=Boolean(p.sample);r.staged=Boolean(p.staged||p.objects.length);r.refs=[...new Set([...r.refs,...r.objects.map(o=>o.assetId).filter(Boolean),r.sceneId].filter(Boolean))];selected='camera';changed();renderStage();}
+  function addObject(kind,aid='',name=''){const r=record(true);if(r.objects.length>=100)return setMessage('每镜最多100个人物或道具','warn');const o={id:id(),assetId:aid,name:name||asset(aid)?.name||(kind==='character'?'人物 '+(r.objects.length+1):'道具 '+(r.objects.length+1)),kind,x:r.room.width*.5+Math.min(r.room.width*.2,r.objects.length*.4),y:r.room.depth*.4,height:kind==='character'?1.7:1,width:kind==='character'?.5:1,depth:kind==='character'?.35:.7,angle:90};if(kind==='prop')o.shape=asset(aid)?.model?'model':'box';r.objects.push(o);r.staged=true;if(aid&&!r.refs.includes(aid))r.refs.push(aid);selected=o.id;changed();renderPanel();}
+  function demoStage(){const r=record(true);if(r.objects.length&&!confirm('示例会替换本镜的调度图，但不改原分镜。继续？'))return;const a={id:id(),assetId:'',name:'人物 A',kind:'character',x:5,y:3,height:1.7,width:.5,depth:.35,angle:0},b={...a,id:id(),name:'人物 B',x:7,angle:180},p={...a,id:id(),name:'桌子',kind:'prop',x:6,y:2.2,height:.85,width:1.8,depth:.8,angle:0,shape:'table'};r.room={width:12,depth:8};r.camera={x:3.5,y:6.5,tx:6,ty:3,height:1.55,pitch:3,lens:35,aspect:'16:9'};r.objects=[a,b,p];r.motion=[];r.motionEase='linear';r.light='studio';r.axis=[a.id,b.id];r.sample=true;r.staged=true;selected='camera';changed();renderPanel();}
+  function copyStage(){const p=prevRecord();if(!p){setMessage('上一镜没有调度记录','warn');return;}const r=record(true);if(r.objects.length&&!confirm('复制上一镜的场地、摄影机、人物和轴线到本镜？'))return;const end=p.motion?.length?window.PrevisLogic.sample(p,1):p;for(const key of ['room','camera','objects','axis','sceneId'])r[key]=G.copy(end[key]);r.motion=[];r.motionEase=p.motionEase||'linear';r.light=p.light||'studio';r.sample=Boolean(p.sample);r.staged=Boolean(p.staged||p.objects.length);r.refs=[...new Set([...r.refs,...r.objects.map(o=>o.assetId).filter(Boolean),r.sceneId].filter(Boolean))];selected='camera';changed();renderPanel();}
   function renderAssets(){
     const r=record(),p=prevRecord();
     const refs=ensureShot()?`<section class="ps-card"><div class="ps-title"><h3>本镜参考素材</h3><span class="ps-muted">选择后随提示词列出编号</span></div><div class="ps-ref-grid">${doc.assets.map(a=>`<label class="ps-ref"><input type="checkbox" data-ref="${E(a.id)}" ${r.refs.includes(a.id)?'checked':''}><span>${E(kinds[a.kind])} · ${E(a.name||'未命名')}</span></label>`).join('')||'<p class="ps-muted">先在下方新增素材。</p>'}</div></section>`:'';
@@ -220,7 +241,7 @@
     if(d.review){tab='assets';if(shotId===d.review)renderShell();else pickShot(d.review);return;}
     if(d.move){const [sid,step]=d.move.split(':'),ids=timelineIds(),idx=ids.indexOf(sid),j=idx+Number(step);if(j>=0&&j<ids.length){ids.splice(j,0,ids.splice(idx,1)[0]);setOrder(ids);}return;}
     if(d.clearDuration){if(doc.shots[d.clearDuration]){doc.shots[d.clearDuration].duration=null;changed();renderTimeline();}return;}
-    if(d.deleteAsset){const a=asset(d.deleteAsset);if(a&&confirm(`删除素材「${a.name}」及制作资料中的关联、站位和人物状态？原分镜不会改动。`)){doc.assets=doc.assets.filter(x=>x.id!==a.id);for(const r of Object.values(doc.shots)){r.refs=r.refs.filter(x=>x!==a.id);const removed=r.objects.filter(x=>x.assetId===a.id).map(x=>x.id);r.objects=r.objects.filter(x=>x.assetId!==a.id);r.axis=r.axis.filter(x=>!removed.includes(x));delete r.states[a.id];if(r.sceneId===a.id)r.sceneId='';}changed();renderAssets();}return;}
+    if(d.deleteAsset){const a=asset(d.deleteAsset);if(a&&confirm(`删除素材「${a.name}」及制作资料中的关联、站位和人物状态？原分镜不会改动。`)){doc.assets=doc.assets.filter(x=>x.id!==a.id);for(const r of Object.values(doc.shots)){r.refs=r.refs.filter(x=>x!==a.id);const removed=r.objects.filter(x=>x.assetId===a.id).map(x=>x.id);r.objects=r.objects.filter(x=>x.assetId!==a.id);r.axis=r.axis.filter(x=>!removed.includes(x));for(const k of r.motion||[])for(const oid of removed)delete k.objects[oid];delete r.states[a.id];if(r.sceneId===a.id)r.sceneId='';}changed();renderAssets();}return;}
     if(d.clearAssetImage){const a=asset(d.clearAssetImage);if(a){a.image='';changed();renderAssets();}return;}
     if(d.removeState){delete record(true).states[d.removeState];changed();renderAssets();return;}
     if(d.deleteThread){if(confirm('删除此伏笔记录？')){doc.threads=doc.threads.filter(t=>t.id!==d.deleteThread);changed();renderReview();}return;}
@@ -234,7 +255,7 @@
       case 'add-person':addObject('character');break;
       case 'add-prop':addObject('prop');break;
       case 'add-stage-asset':{const a=asset(panel.querySelector('#psStageAsset').value);if(a)addObject(a.kind,a.id);else setMessage('请选择人物或道具资产','warn');break;}
-      case 'remove-object':{const r=record(true);r.objects=r.objects.filter(o=>o.id!==selected);r.axis=r.axis.filter(x=>x!==selected);selected='camera';changed();renderStage();break;}
+      case 'remove-object':{const r=record(true);r.objects=r.objects.filter(o=>o.id!==selected);r.axis=r.axis.filter(x=>x!==selected);for(const k of r.motion||[])delete k.objects[selected];selected='camera';changed();renderStage();break;}
       case 'new-asset':{const name=panel.querySelector('#psNewAssetName').value.trim();if(!name)return setMessage('请输入素材名称','warn');doc.assets.push({id:id(),kind:panel.querySelector('#psNewAssetKind').value,name,description:'',reference:'',image:''});changed();renderAssets();break;}
       case 'clear-firstFrame':case 'clear-lastFrame':record(true)[d.act.slice(6)]='';changed();renderAssets();break;
       case 'copy-last-frame':{const prev=prevRecord(),r=record(true);if(!prev?.lastFrame)return setMessage('上一镜没有末帧图片','warn');if(!r.firstFrame||confirm('用上一镜末帧替换本镜首帧？')){r.firstFrame=prev.lastFrame;changed();renderAssets();}break;}

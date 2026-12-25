@@ -1,4 +1,6 @@
 import json
+import base64
+import struct
 import tempfile
 import threading
 import unittest
@@ -95,6 +97,40 @@ class ProductionTests(unittest.TestCase):
         doc = empty_workspace()
         doc["shots"][self.sid] = {"room": {"width": 2, "depth": 2}}
         self.assertEqual(normalize_workspace(doc)["shots"][self.sid]["camera"]["tx"], 1)
+
+    def test_previs_pose_motion_and_legacy_defaults(self):
+        doc = self.example()
+        sh = doc["shots"][self.sid]
+        sh["objects"][0]["pose"] = [[0, .1, 0] for _ in range(15)]
+        cam = {"x": 2, "y": 3, "tx": 4, "ty": 5, "height": 1.6, "pitch": 0, "lens": 35}
+        sh["motion"] = [{"time": 1, "camera": cam, "objects": {"obj_1": {"x": 8, "y": 3, "angle": 90, "pose": sh["objects"][0]["pose"]}}},
+                        {"time": 0, "camera": cam, "objects": {}}]
+        sh["motionEase"] = "smooth"
+        sh["light"] = "night"
+        saved = self.store.save(self.pid, 0, doc)["workspace"]["shots"][self.sid]
+        self.assertEqual([f["time"] for f in saved["motion"]], [0, 1])
+        self.assertEqual(saved["motion"][1]["objects"]["obj_1"]["pose"][0], [0, .1, 0])
+        self.assertEqual(saved["light"], "night")
+        self.assertEqual(self.db.get_shot(self.sid)["dialogue_text"], "Do not change.")
+        legacy = normalize_workspace(self.example())["shots"][self.sid]
+        self.assertEqual(legacy["motion"], [])
+        self.assertEqual(legacy["light"], "studio")
+        sh["motion"][0]["camera"]["lens"] = 999
+        with self.assertRaises(ValueError):
+            normalize_workspace(doc)
+
+    def test_embedded_glb_asset_and_reject_external_uri(self):
+        def glb(meta):
+            content = json.dumps(meta).encode()
+            content += b" " * ((-len(content)) % 4)
+            raw = struct.pack("<4sII", b"glTF", 2, 20 + len(content)) + struct.pack("<I4s", len(content), b"JSON") + content
+            return "data:model/gltf-binary;base64," + base64.b64encode(raw).decode()
+        doc = self.example()
+        doc["assets"].append({"id": "prop_1", "name": "Model", "kind": "prop", "model": glb({"asset": {"version": "2.0"}})})
+        self.assertEqual(normalize_workspace(doc)["assets"][-1]["model"], doc["assets"][-1]["model"])
+        doc["assets"][-1]["model"] = glb({"asset": {"version": "2.0"}, "images": [{"uri": "https://example.com/texture.png"}]})
+        with self.assertRaises(ValueError):
+            normalize_workspace(doc)
 
 
 class ProductionHTTPTests(unittest.TestCase):
