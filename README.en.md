@@ -63,6 +63,17 @@ Open **分镜审查 (Storyboard audit)** in the right-hand panel. Leave the targ
 
 Optional AI deep review sends the selected segment and adjacent boundary shots to the configured provider only when requested, and may incur API costs. It can suggest checks for narrative causality, props, injuries, blocking, light and temporal transitions. Each displayed suggestion must cite exact supplied text; the model's interpretation is not verified. This review does not inspect generated footage, prove visual continuity or guarantee quality. Re-run when the source or shots change.
 
+## Director production studio (v0.6.0, combined v0.4-v0.6)
+
+Open **导演制作台 v0.6 (Director production studio)** in the top bar. The five tabs use the existing project/episode/segment/shot IDs, and production notes are saved separately in the same local SQLite database without overwriting approved scripts or locked shot fields.
+
+- **Camera blocking and framing (v0.5):** load the sample stage; drag the camera, aim point, people or props on the floor plan and see an immediate perspective framing preview. Adjust lens (10–200mm equivalent), camera height, pitch, aspect ratio, room dimensions, object dimensions and facing. The preview shows approximate screen position, front/side/back orientation, distance and frame-edge risks. Choose two asset-linked actors to establish a 180-degree axis; cross-shot comparison requires the same scene, same actor positions and an explicitly continuous transition. Copy a preceding shot's blocking to plan a reverse shot. Sample staging is excluded from video prompts until explicitly adopted. This is static geometric visualization, not photoreal footage, accurate material/lighting/occlusion simulation or automatic camera-motion playback.
+- **Assets and continuity (v0.4):** create character, scene, prop, costume, voice or other references with names, file/reference labels, notes and optional local PNG/JPEG/WebP images (≤1 MiB per image; 16 MiB production-document limit). Voice references are text labels only. Record character start/end wardrobe, injury, props, emotion and stance, carry a previous shot's end state or end frame into the next shot, and mark intentional time/scene jumps.
+- **Timeline and prompts (v0.4–v0.5):** drag or use arrows to draft a new shot order, then explicitly apply it to the existing storyboard. Planning durations remain independent of approved timing. Generate a manual Seedance or generic video prompt for a shot/segment, preserving recorded dialogue and listing reference assignments, stage geometry and frame notes. Copy or download text; there is no automatic video model call.
+- **Review, story threads and costs (v0.6):** review explicitly recorded neighboring states across segments and episodes, manage manual setup/payoff notes, record production status, acceptance notes and actual generation attempts. Summaries count entered expenses only and calculate rejection rate from evaluated attempts. Historical costs remain in the project even after a shot is archived/deleted. Missing data is not proof of continuity and actual footage is not analyzed.
+
+Export production data separately as JSON (including reference images). Production data does not automatically migrate with the existing Markdown export, chapter archive or project duplication; previous records for archived/deleted shots remain in the project production backup. Concurrent saves use revision checks to avoid silently overwriting another tab's changes.
+
 ## Data and security
 
 Project data lives in `data/workbench.db`. Keep regular backups with the server stopped. The application is designed for a trusted, local workstation; do not expose it to the public internet. When AI features are enabled, relevant script content may be sent to the configured provider. Do not share confidential scripts, your keys or the `data/` directory. Never commit `config/llm.config.json`.
@@ -73,7 +84,10 @@ Run the offline regression tests from the repository root:
 
 ```sh
 python -m unittest discover -s tests -v
+node --test tests/test_production_geometry.js
 ```
+
+Node.js is optional and is only needed for the JavaScript geometry regression tests, not for running the workbench.
 
 For bug reports or feature requests, please include a small anonymized example, expected behavior, actual behavior and your Python/OS versions. See [contribution guidelines](CONTRIBUTING.md).
 

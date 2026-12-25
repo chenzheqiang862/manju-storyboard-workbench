@@ -19,6 +19,7 @@ from backend.composition import check_plan_composition_recheck, is_shot_composit
 from backend.db import WorkbenchDB
 from backend.director_strategy import get_catalog, recommend, resolve_strategy_selection
 from backend.storyboard_audit import audit_segment, model_review_context, validate_model_findings
+from backend.production import MAX_DOCUMENT_BYTES, ProductionConflict, ProductionStore
 from backend.framing_rules import build_offline_supplements
 from backend.llm_client import (
     COMPOSITION_FIELDS,
@@ -79,6 +80,7 @@ def _build_segment_context(tree: dict, segment_id: str) -> tuple[str, str]:
 class WorkbenchApp:
     def __init__(self, data_dir: str, config_path: str):
         self.db = WorkbenchDB(os.path.join(data_dir, "workbench.db"))
+        self.production = ProductionStore(self.db)
         self.llm = LLMClient(config_path)
         self.supplement_lock = threading.Lock()
 
@@ -171,6 +173,13 @@ def make_handler(app: WorkbenchApp):
                 if path == "/api/projects":
                     return self._send_json(200, {"ok": True, "projects": app.db.list_projects()})
 
+                production = re.fullmatch(r"/api/projects/([^/]+)/production", path)
+                if production:
+                    result = app.production.get(production.group(1))
+                    if result is None:
+                        return self._send_json(404, {"ok": False, "error": "项目不存在"})
+                    return self._send_json(200, {"ok": True, **result})
+
                 m = re.match(r"^/api/projects/([^/]+)$", path)
                 if m:
                     tree = app.db.get_project_tree(m.group(1))
@@ -222,6 +231,24 @@ def make_handler(app: WorkbenchApp):
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
             try:
+                production = re.fullmatch(r"/api/projects/([^/]+)/production", path)
+                if production:
+                    if self.headers.get_content_type() != "application/json":
+                        return self._send_json(415, {"ok": False, "error": "请使用 JSON"})
+                    if int(self.headers.get("Content-Length") or 0) > MAX_DOCUMENT_BYTES + 1024:
+                        return self._send_json(413, {"ok": False, "error": "制作工作台超过 16 MiB，请减少参考图"})
+                    try:
+                        payload = self._read_json()
+                        if not isinstance(payload, dict):
+                            raise ValueError("请求必须为对象")
+                        result = app.production.save(production.group(1), payload.get("revision"), payload.get("workspace"))
+                    except ProductionConflict as e:
+                        return self._send_json(409, {"ok": False, "error": str(e)})
+                    except (ValueError, TypeError) as e:
+                        return self._send_json(400, {"ok": False, "error": str(e)})
+                    if result is None:
+                        return self._send_json(404, {"ok": False, "error": "项目不存在"})
+                    return self._send_json(200, {"ok": True, **result})
                 body = self._read_json()
 
                 if path == "/api/projects":
